@@ -136,6 +136,7 @@
             android:name=".savestate.RestartActivity"
             android:exported="false"
             android:excludeFromRecents="true"
+            android:process=":restart"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity android:name=".settings.SettingsActivity"
             android:exported="false">

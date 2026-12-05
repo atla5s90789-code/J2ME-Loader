@@ -22,6 +22,6 @@ public class RestartActivity extends Activity {
 		new Handler(Looper.getMainLooper()).postDelayed(() -> {
 			if (path != null) Config.startApp(this, name, path, false, args);
 			finish();
-		}, 700);
+		}, 1200);
 	}
 }

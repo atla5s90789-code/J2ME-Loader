@@ -691,7 +691,7 @@ public class MicroActivity extends AppCompatActivity {
 		startActivity(i);
 		finish();
 		new Handler(Looper.getMainLooper()).postDelayed(
-				() -> android.os.Process.killProcess(android.os.Process.myPid()), 250);
+				() -> android.os.Process.killProcess(android.os.Process.myPid()), 500);
 	}
 
 	private void saveLog() {

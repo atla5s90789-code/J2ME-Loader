@@ -41,6 +41,10 @@ public final class MidletSystem {
         }
         if (TextUtils.isEmpty(value)) value = System.getProperty(key);
         if (TextUtils.isEmpty(value)) value = defaultProperty(key);
+        // Some games do os.name.substring(0, 7) to detect "Windows"; Android reports just "Linux".
+        if ("os.name".equals(key) && (value == null || value.length() < 7)) {
+            value = "Linux (Android)";
+        }
 
         Log.d(TAG, "System.getProperty: " + key + "=" + value);
         return value;

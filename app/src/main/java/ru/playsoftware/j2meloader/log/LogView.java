@@ -42,9 +42,11 @@ public class LogView extends LinearLayout implements LiveLog.Listener {
 	private final ArrayList<LiveLog.Line> shown = new ArrayList<>();
 	private final Adapter adapter = new Adapter();
 	private int minLevel = 0;
+	private float textSp = 10.5f;
 	private boolean paused;
 	private String query = "";
 	private Runnable onClose;
+	private LinearLayout btnRow;
 
 	public LogView(Context context) {
 		super(context);
@@ -70,6 +72,7 @@ public class LogView extends LinearLayout implements LiveLog.Listener {
 		HorizontalScrollView hs = new HorizontalScrollView(context);
 		hs.setHorizontalScrollBarEnabled(false);
 		LinearLayout btns = new LinearLayout(context);
+		btnRow = btns;
 		btns.setOrientation(HORIZONTAL);
 		btns.addView(levelBtn);
 		btns.addView(pauseBtn);
@@ -116,6 +119,18 @@ public class LogView extends LinearLayout implements LiveLog.Listener {
 		list.setAdapter(adapter);
 		list.setStackFromBottom(false);
 		addView(list, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+	}
+
+	/** Compact mode for the floating in-game window: smaller text, no search box. */
+	public void setCompact(boolean compact) {
+		search.setVisibility(compact ? GONE : VISIBLE);
+		textSp = compact ? 9f : 10.5f;
+		adapter.notifyDataSetChanged();
+	}
+
+	/** Inserts an extra toolbar button at the front of the button row. */
+	public void addAction(String label, Runnable r) {
+		btnRow.addView(button(label, v -> r.run()), 0);
 	}
 
 	public void setOnClose(Runnable r) {
@@ -290,9 +305,9 @@ public class LogView extends LinearLayout implements LiveLog.Listener {
 			if (tv == null) {
 				tv = new TextView(parent.getContext());
 				tv.setTypeface(Typeface.MONOSPACE);
-				tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
 				tv.setPadding(dp(6), dp(1), dp(6), dp(1));
 			}
+			tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
 			LiveLog.Line l = shown.get(position);
 			tv.setText((l.time.isEmpty() ? "" : l.time.substring(6) + " ") + l.level + "/" + l.tag + ": " + l.text);
 			tv.setTextColor(colorOf(l.level));

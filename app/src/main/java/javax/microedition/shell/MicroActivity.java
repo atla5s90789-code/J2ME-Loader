@@ -631,18 +631,15 @@ public class MicroActivity extends AppCompatActivity {
 		});
 	}
 
-	private LogView logOverlay;
+	private ru.playsoftware.j2meloader.log.LogOverlay logOverlay;
 
 	private void toggleLogOverlay() {
 		if (logOverlay == null) {
-			logOverlay = new LogView(this);
-			logOverlay.setOnClose(this::toggleLogOverlay);
-			int h = getResources().getDisplayMetrics().heightPixels * 55 / 100;
-			addContentView(logOverlay, new FrameLayout.LayoutParams(
-					ViewGroup.LayoutParams.MATCH_PARENT, h, Gravity.BOTTOM));
+			logOverlay = new ru.playsoftware.j2meloader.log.LogOverlay(this);
+			addContentView(logOverlay, logOverlay.initialParams());
 			return;
 		}
-		logOverlay.setVisibility(logOverlay.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+		logOverlay.toggle();
 	}
 
 	private void startSaveState() {

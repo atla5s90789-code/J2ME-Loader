@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pull-requests: write
 
 jobs:
@@ -38,3 +38,13 @@ jobs:
         with:
           name: J2ME-Loader-debug-apk
           path: app/build/outputs/apk/**/*.apk
+      - name: Publish APK as a release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(find app/build/outputs/apk -name '*.apk' | head -1)
+          cp "$APK" J2ME-Loader-debug.apk
+          TAG="debug-${GITHUB_SHA::7}"
+          gh release create "$TAG" J2ME-Loader-debug.apk --target "$GITHUB_SHA" --prerelease \
+            --title "Debug build $TAG" --notes "Live log, save states, PPSSPP-style UI. Debug APK."

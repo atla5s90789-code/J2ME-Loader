@@ -1,0 +1,115 @@
+package ru.playsoftware.j2meloader.savestate;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.text.format.DateFormat;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.GridLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.Date;
+
+/** Slot picker with screenshot thumbnails (tap = use slot, long-press = delete). */
+public final class SaveStateDialog {
+	public interface Callback {
+		void onSave(int slot);
+
+		void onLoad(int slot);
+	}
+
+	private SaveStateDialog() {
+	}
+
+	public static void show(Activity a, String appPath, boolean saveMode, Callback cb) {
+		final AlertDialog[] holder = new AlertDialog[1];
+		ScrollView sv = new ScrollView(a);
+		sv.setBackgroundColor(0xFF0B1626);
+		GridLayout grid = new GridLayout(a);
+		grid.setColumnCount(2);
+		grid.setPadding(dp(a, 8), dp(a, 8), dp(a, 8), dp(a, 8));
+		sv.addView(grid);
+
+		int widthPx = a.getResources().getDisplayMetrics().widthPixels;
+		int cell = Math.min(widthPx, dp(a, 560)) / 2 - dp(a, 16);
+
+		for (int i = 1; i <= SaveStateManager.SLOTS; i++) {
+			final int index = i;
+			SaveStateManager.Slot s = SaveStateManager.slot(appPath, i);
+			LinearLayout card = new LinearLayout(a);
+			card.setOrientation(LinearLayout.VERTICAL);
+			card.setBackgroundColor(0xFF16304F);
+			card.setPadding(dp(a, 4), dp(a, 4), dp(a, 4), dp(a, 6));
+
+			ImageView img = new ImageView(a);
+			img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+			img.setBackgroundColor(0xFF0A111C);
+			Bitmap bmp = s.thumb.isFile() ? BitmapFactory.decodeFile(s.thumb.getPath()) : null;
+			if (bmp != null) img.setImageBitmap(bmp);
+			card.addView(img, new LinearLayout.LayoutParams(cell - dp(a, 8), (cell - dp(a, 8)) * 3 / 4));
+
+			TextView label = new TextView(a);
+			label.setTextColor(Color.WHITE);
+			label.setTypeface(Typeface.DEFAULT_BOLD);
+			label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+			label.setGravity(Gravity.CENTER);
+			label.setText(s.exists()
+					? "Slot " + i + "\n" + DateFormat.format("dd MMM yyyy HH:mm", new Date(s.time()))
+					: "Slot " + i + "\n(empty)");
+			card.addView(label);
+
+			GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+			lp.width = cell;
+			lp.setMargins(dp(a, 4), dp(a, 4), dp(a, 4), dp(a, 4));
+			card.setLayoutParams(lp);
+
+			card.setOnClickListener((View v) -> {
+				if (saveMode) {
+					cb.onSave(index);
+				} else if (s.exists()) {
+					cb.onLoad(index);
+				} else {
+					Toast.makeText(a, "Slot " + index + " is empty", Toast.LENGTH_SHORT).show();
+					return;
+				}
+				holder[0].dismiss();
+			});
+			card.setOnLongClickListener(v -> {
+				if (!s.exists()) return true;
+				new AlertDialog.Builder(a)
+						.setMessage("Delete state in slot " + index + "?")
+						.setPositiveButton(android.R.string.ok, (d, w) -> {
+							SaveStateManager.delete(appPath, index);
+							holder[0].dismiss();
+							show(a, appPath, saveMode, cb);
+						})
+						.setNegativeButton(android.R.string.cancel, null)
+						.show();
+				return true;
+			});
+			grid.addView(card);
+		}
+
+		holder[0] = new AlertDialog.Builder(a)
+				.setTitle(saveMode ? "Save state" : "Load state")
+				.setView(sv)
+				.setNegativeButton(android.R.string.cancel, null)
+				.create();
+		holder[0].show();
+	}
+
+	private static int dp(Activity a, int v) {
+		return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
+				a.getResources().getDisplayMetrics());
+	}
+}

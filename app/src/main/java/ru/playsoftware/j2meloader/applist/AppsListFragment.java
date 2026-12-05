@@ -359,7 +359,9 @@ public class AppsListFragment extends Fragment implements MenuProvider {
 	public boolean onMenuItemSelected(MenuItem item) {
 		FragmentActivity activity = requireActivity();
 		int itemId = item.getItemId();
-		if (itemId == R.id.action_about) {
+		if (itemId == R.id.action_live_log) {
+			startActivity(new Intent(activity, ru.playsoftware.j2meloader.log.LogActivity.class));
+		} else if (itemId == R.id.action_about) {
 			AboutDialogFragment aboutDialogFragment = new AboutDialogFragment();
 			aboutDialogFragment.show(getChildFragmentManager(), "about");
 		} else if (itemId == R.id.action_profiles) {

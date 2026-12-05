@@ -3,7 +3,6 @@ package ru.playsoftware.j2meloader.log;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.Process;
 import android.util.Log;
 
 import java.io.BufferedReader;
@@ -105,7 +104,7 @@ public final class LiveLog {
 			Log.w(TAG, "Can't open log file", e);
 		}
 		installCrashHandler(ownPidOnly);
-		final int myPid = Process.myPid();
+		final int myPid = android.os.Process.myPid();
 		Thread t = new Thread(() -> readLoop(ownPidOnly ? myPid : -1), "LiveLog-reader");
 		t.setDaemon(true);
 		t.start();
@@ -137,7 +136,7 @@ public final class LiveLog {
 
 	private void readLoop(int pidFilter) {
 		while (true) {
-			Process proc = null;
+			java.lang.Process proc = null;
 			try {
 				proc = Runtime.getRuntime().exec(new String[]{"logcat", "-v", "threadtime"});
 				BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream(), "UTF-8"));

@@ -5,6 +5,10 @@ on:
     branches: [ "**" ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  pull-requests: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,7 +25,15 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - uses: gradle/actions/setup-gradle@v4
       - name: Build
-        run: ./gradlew assembleDevDebug --stacktrace
+        run: ./gradlew assembleDevDebug --stacktrace 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
+      - name: Report errors to PR
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          { echo '### Build failed - errors'; echo '```'; grep -E "error:|FAILED|What went wrong|Caused by|Execution failed|e: " -A3 build.log | head -80; echo '```'; } > err.md
+          PR=$(gh pr list --head "${GITHUB_REF_NAME}" --json number -q '.[0].number')
+          [ -n "$PR" ] && gh pr comment "$PR" --body-file err.md || true
       - uses: actions/upload-artifact@v4
         with:
           name: J2ME-Loader-debug-apk

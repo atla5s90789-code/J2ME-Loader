@@ -137,6 +137,7 @@ static const int MAX_THREADS = 24;
 struct Thread {
 	u1 state;
 	u1 interrupted;
+	u1 reacq;       // after wait(): must re-acquire monitor on waitObj
 	u2 id;
 	u4 wake;        // virtual ms
 	Ref obj;        // java.lang.Thread
@@ -150,6 +151,7 @@ struct Thread {
 };
 
 struct Monitor { Ref obj; u2 owner; u2 count; };
+static const Ref MON_TOMB = 0xFFFFFFFFu;
 static const int MAX_MONITORS = 2048;
 
 struct HostCallbacks {
@@ -198,6 +200,7 @@ struct VM {
 	u4 strValueSlot = 0, strCountSlot = 1, thrMsgSlot = 0, thrTidSlot = 0, thrTargetSlot = 1, clsIdSlot = 0;
 
 	bool oomFlag = false;
+	bool yieldNow = false;
 	std::vector<Ref> pins;           // temporary GC roots held by native code
 
 	VM();
@@ -252,6 +255,8 @@ struct VM {
 	bool pushFrame(Thread& t, Method* m, u4 argBase);
 	bool initClass(Thread& t, Class* c);   // returns true if already initialized; else pushed <clinit>
 	bool monitorEnter(Thread& t, Ref obj);
+	bool assignable(Class* from, Class* to);
+	Class* resolveClass(Class* c, u2 idx);
 	void monitorExit(Thread& t, Ref obj);
 	Monitor* findMonitor(Ref obj, bool create);
 

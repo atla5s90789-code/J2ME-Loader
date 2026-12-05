@@ -122,7 +122,7 @@ void VM::gc() {
 	}
 	// monitors on dead objects
 	for (int i = 0; i < MAX_MONITORS; i++)
-		if (monitors[i].obj && !(hdr(monitors[i].obj)->flags & 1)) monitors[i].obj = 0;
+		if (monitors[i].obj && monitors[i].obj != MON_TOMB && !(hdr(monitors[i].obj)->flags & 1)) monitors[i].obj = MON_TOMB;
 	// sweep
 	memset(bins, 0, sizeof bins);
 	usedBytes = 0;

@@ -3,6 +3,15 @@
         android:id="@+id/action_exit_midlet"
         android:title="@string/exit" />
     <item
+        android:id="@+id/action_save_state"
+        android:title="Save state" />
+    <item
+        android:id="@+id/action_load_state"
+        android:title="Load state" />
+    <item
+        android:id="@+id/action_live_log"
+        android:title="Live log" />
+    <item
         android:id="@+id/action_save_log"
         android:title="@string/save_log" />
     <item

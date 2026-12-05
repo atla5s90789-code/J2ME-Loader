@@ -85,6 +85,13 @@ public class EmulatorApplication extends Application {
 		AppCompatDelegate.setCompatVectorFromResourcesEnabled(true);
 	}
 
+	@Override
+	public void onCreate() {
+		super.onCreate();
+		boolean game = getProcessName().contains(":midlet");
+		ru.playsoftware.j2meloader.log.LiveLog.get().start(this, game);
+	}
+
 	@NonNull
 	public static String getProcessName() {
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

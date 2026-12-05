@@ -23,6 +23,15 @@ import static ru.playsoftware.j2meloader.util.Constants.*;
 
 import android.annotation.SuppressLint;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.widget.FrameLayout;
+import ru.playsoftware.j2meloader.log.LogView;
+import ru.playsoftware.j2meloader.savestate.RestartActivity;
+import ru.playsoftware.j2meloader.savestate.SaveStateDialog;
+import ru.playsoftware.j2meloader.savestate.SaveStateManager;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
@@ -183,6 +192,13 @@ public class MicroActivity extends AppCompatActivity {
 			}
 		}
 		MidletSystem.setProperty("com.nokia.mid.cmdline.instance", "1");
+		try {
+			if (SaveStateManager.applyPending(appPath)) {
+				android.util.Log.i("SaveState", "State restored for " + appPath);
+			}
+		} catch (Throwable t) {
+			android.util.Log.e("SaveState", "restore failed", t);
+		}
 		microLoader = new MicroLoader(this, appPath);
 		if (!microLoader.init()) {
 			Config.startApp(this, appName, appPath, true, arguments);
@@ -535,6 +551,21 @@ public class MicroActivity extends AppCompatActivity {
 			showExitConfirmation();
 		} else if (id == R.id.action_save_log) {
 			saveLog();
+		} else if (id == R.id.action_save_state) {
+			startSaveState();
+		} else if (id == R.id.action_load_state) {
+			SaveStateDialog.show(this, appPath, false, new SaveStateDialog.Callback() {
+				@Override
+				public void onSave(int slot) {
+				}
+
+				@Override
+				public void onLoad(int slot) {
+					restartWithState(slot);
+				}
+			});
+		} else if (id == R.id.action_live_log) {
+			toggleLogOverlay();
 		} else if (id == R.id.action_lock_orientation) {
 			if (item.isChecked()) {
 				VirtualKeyboard vk = ContextHolder.getVk();
@@ -598,6 +629,66 @@ public class MicroActivity extends AppCompatActivity {
 				Toast.makeText(MicroActivity.this, R.string.error, Toast.LENGTH_SHORT).show();
 			}
 		});
+	}
+
+	private ru.playsoftware.j2meloader.log.LogOverlay logOverlay;
+
+	private void toggleLogOverlay() {
+		if (logOverlay == null) {
+			logOverlay = new ru.playsoftware.j2meloader.log.LogOverlay(this);
+			addContentView(logOverlay, logOverlay.initialParams());
+			return;
+		}
+		logOverlay.toggle();
+	}
+
+	private void startSaveState() {
+		if (!(current instanceof Canvas)) {
+			Toast.makeText(this, "Open the game screen first", Toast.LENGTH_SHORT).show();
+			return;
+		}
+		final Canvas canvas = (Canvas) current;
+		SaveStateDialog.show(this, appPath, true, new SaveStateDialog.Callback() {
+			@Override
+			public void onSave(int slot) {
+				new Thread(() -> {
+					String msg;
+					try {
+						Bitmap shot = canvas.getScreenShot().blockingGet();
+						SaveStateManager.save(appPath, slot, shot);
+						msg = "State saved to slot " + slot;
+					} catch (Throwable e) {
+						android.util.Log.e("SaveState", "save failed", e);
+						msg = "Save state failed: " + e;
+					}
+					final String m = msg;
+					new Handler(Looper.getMainLooper()).post(() ->
+							Toast.makeText(MicroActivity.this, m, Toast.LENGTH_LONG).show());
+				}, "SaveState").start();
+			}
+
+			@Override
+			public void onLoad(int slot) {
+			}
+		});
+	}
+
+	private void restartWithState(int slot) {
+		try {
+			SaveStateManager.requestRestore(appPath, slot);
+		} catch (IOException e) {
+			Toast.makeText(this, R.string.error, Toast.LENGTH_SHORT).show();
+			return;
+		}
+		Intent i = new Intent(this, RestartActivity.class);
+		i.putExtra(Constants.KEY_MIDLET_NAME, appName);
+		i.putExtra("app_path", appPath);
+		i.putExtra(Constants.KEY_START_ARGUMENTS, getIntent().getStringExtra(Constants.KEY_START_ARGUMENTS));
+		i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+		startActivity(i);
+		finish();
+		new Handler(Looper.getMainLooper()).postDelayed(
+				() -> android.os.Process.killProcess(android.os.Process.myPid()), 500);
 	}
 
 	private void saveLog() {

@@ -1,0 +1,50 @@
+name: Build debug APK
+
+on:
+  push:
+    branches: [ "**" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Accept SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
+        run: chmod +x gradlew && ./gradlew assembleDevDebug --stacktrace 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
+      - name: Report errors to PR
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          { echo '### Build failed - errors'; echo '```'; grep -nE "error|wrong|FAILED|Caused|Exception|e: |warning: \[" build.log | head -40; echo ----; tail -n 40 build.log; echo '```'; } > err.md
+          PR=$(gh pr list --head "${GITHUB_REF_NAME}" --json number -q '.[0].number')
+          [ -n "$PR" ] && gh pr comment "$PR" --body-file err.md || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: J2ME-Loader-debug-apk
+          path: app/build/outputs/apk/**/*.apk
+      - name: Publish APK as a release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(find app/build/outputs/apk -name '*.apk' | head -1)
+          cp "$APK" J2ME-Loader-debug.apk
+          TAG="debug-${GITHUB_SHA::7}"
+          gh release create "$TAG" J2ME-Loader-debug.apk --target "$GITHUB_SHA" --prerelease \
+            --title "Debug build $TAG" --notes "Live log, save states, PPSSPP-style UI. Debug APK."

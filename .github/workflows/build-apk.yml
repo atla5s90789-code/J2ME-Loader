@@ -31,7 +31,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          { echo '### Build failed - errors'; echo '```'; grep -E "error:|FAILED|What went wrong|Caused by|Execution failed|e: " -A3 build.log | head -80; echo '```'; } > err.md
+          { echo '### Build failed - errors'; echo '```'; grep -nE "error|wrong|FAILED|Caused|Exception|e: |warning: \[" build.log | head -40; echo ----; tail -n 40 build.log; echo '```'; } > err.md
           PR=$(gh pr list --head "${GITHUB_REF_NAME}" --json number -q '.[0].number')
           [ -n "$PR" ] && gh pr comment "$PR" --body-file err.md || true
       - uses: actions/upload-artifact@v4

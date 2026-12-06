@@ -265,6 +265,8 @@ struct VM {
 	Monitor* findMonitor(Ref obj, bool create);
 
 	// snapshot
+	void captureRaw(std::vector<u1>& out);       // uncompressed snapshot (used by rewind)
+	bool restoreRaw(const std::vector<u1>& in);
 	void saveState(std::vector<u1>& out);
 	bool loadState(const std::vector<u1>& in);
 	u4 stateHash();

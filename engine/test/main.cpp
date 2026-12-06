@@ -18,7 +18,8 @@ int main(int argc, char** argv) {
 	std::vector<std::string> dirs;
 	for (int i = 3; i < argc; i++) dirs.push_back(argv[i]);
 	VM* vm = new VM();
-	vm->host.log = [](int lv, const std::string& s) { fprintf(stderr, "[%d] %s\n", lv, s.c_str()); };
+	std::string outLog;
+	vm->host.log = [&](int lv, const std::string& s) { fprintf(stderr, "[%d] %s\n", lv, s.c_str()); outLog += s + "\n"; };
 	vm->host.loadClassBytes = [&](const std::string& n, std::vector<u1>& out, bool& isLib) {
 		isLib = true;
 		if (readFile(lib + "/" + n + ".class", out)) return true;
@@ -50,15 +51,34 @@ int main(int argc, char** argv) {
 	Thread* t = vm->spawn(tobj, mm, args, 1);
 	// run <clinit> of main class first by pushing it before main
 	if (vm->classInit[mc->id] == 0) vm->initClass(*t, mc);
-	for (int step = 0; step < 100000; step++) {
-		vm->run(200000);
-		if (!vm->hasRunnable()) {
-			u4 w;
-			if (vm->nextWake(w)) { vm->now = w; continue; }
-			break;
+	auto runAll = [&](int from) {
+		for (int step = from; step < 100000; step++) {
+			vm->run(200000);
+			if (!vm->hasRunnable()) {
+				u4 w;
+				if (vm->nextWake(w)) { vm->now = w; continue; }
+				break;
+			}
+			vm->now += 10;
 		}
-		vm->now += 10;
+	};
+	int snapAt = getenv("SNAP_AT") ? atoi(getenv("SNAP_AT")) : -1;
+	if (snapAt >= 0) {
+		for (int step = 0; step < snapAt; step++) { vm->run(200000); vm->now += 10; }
+		std::vector<u1> st; vm->saveState(st);
+		fprintf(stderr, "snapshot: %zu bytes compressed, hash=%08x\n", st.size(), vm->stateHash());
+		size_t mark = outLog.size();
+		runAll(snapAt);
+		u4 h1 = vm->stateHash(); std::string o1 = outLog.substr(mark);
+		if (!vm->loadState(st)) { fprintf(stderr, "LOAD FAILED\n"); return 1; }
+		fprintf(stderr, "restored, hash=%08x\n", vm->stateHash());
+		mark = outLog.size();
+		runAll(snapAt);
+		u4 h2 = vm->stateHash(); std::string o2 = outLog.substr(mark);
+		fprintf(stderr, "run1 hash=%08x run2 hash=%08x output %s (%zu bytes)\n", h1, h2, o1 == o2 ? "IDENTICAL" : "DIFFERENT", o1.size());
+		return h1 == h2 && o1 == o2 ? 0 : 1;
 	}
+	runAll(0);
 	fprintf(stderr, "done: instr=%llu now=%u used=%u\n", (unsigned long long)vm->instrCount, vm->now, vm->usedBytes);
 	return 0;
 }

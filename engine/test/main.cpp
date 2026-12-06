@@ -34,8 +34,17 @@ int main(int argc, char** argv) {
 		for (auto& d : dirs) if (readFile(d + p, out)) return true;
 		return false;
 	};
-	vm->host.getProperty = [](const std::string& k, bool& f) -> std::string {
+	vm->host.getProperty = [&](const std::string& k, bool& f) -> std::string {
 		f = true;
+		if (k.compare(0, 4, "app:") == 0) {
+			std::vector<u1> mf;
+			for (auto& d : dirs) if (readFile(d + "/META-INF/MANIFEST.MF", mf)) break;
+			std::string m(mf.begin(), mf.end()), key = k.substr(4) + ": ";
+			size_t p = m.find("\n" + key);
+			if (p == std::string::npos && m.compare(0, key.size(), key) == 0) p = (size_t)-1;
+			if (p != std::string::npos) { size_t b = p + 1 + (p == (size_t)-1 ? 0 : key.size()); if (p == (size_t)-1) b = key.size(); size_t e = m.find_first_of("\r\n", b); return m.substr(b, e - b); }
+			f = false; return "";
+		}
 		if (k == "microedition.platform") return "Nokia6233/05.10";
 		if (k == "os.name") return "Linux (Android)";
 		f = false; return "";
@@ -54,7 +63,7 @@ int main(int argc, char** argv) {
 	// make sure core classes are linked in the right order
 	for (const char* c : {"java/lang/Object", "java/lang/Class", "java/lang/String", "java/lang/Throwable", "java/lang/Thread", "java/lang/System"})
 		if (!vm->findClass(c)) { fprintf(stderr, "missing core class %s\n", c); return 1; }
-	Class* mc = vm->findClass(mainCls);
+	Class* mc = vm->findClass(getenv("MIDLET") ? "jvm/Boot" : mainCls);
 	if (!mc) { fprintf(stderr, "main class not found\n"); return 1; }
 	const char* midlet = getenv("MIDLET");
 	if (midlet) { mc = vm->findClass("jvm/Boot"); mainCls = "jvm/Boot"; }

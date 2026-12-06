@@ -129,6 +129,11 @@
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode"
             android:process=":midlet" />
         <activity
+            android:name=".engine.EngineActivity"
+            android:exported="false"
+            android:theme="@style/AppTheme.NoActionBar"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode" />
+        <activity
             android:name=".log.LogActivity"
             android:exported="false"
             android:theme="@style/AppTheme.NoActionBar" />

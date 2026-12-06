@@ -24,7 +24,11 @@ int main(int argc, char** argv) {
 	VM* vm = new VM();
 	std::string outLog;
 	vm->host.log = [&](int lv, const std::string& s) { fprintf(stderr, "[%d] %s\n", lv, s.c_str()); outLog += s + "\n"; };
+	static ZipArchive zlibj, zapp;
+	bool useZip = getenv("LIBJAR") != nullptr;
+	if (useZip) { if (!zlibj.open(getenv("LIBJAR"))) { fprintf(stderr, "cannot open LIBJAR\n"); return 1; } if (getenv("APPJAR")) zapp.open(getenv("APPJAR")); }
 	vm->host.loadClassBytes = [&](const std::string& n, std::vector<u1>& out, bool& isLib) {
+		if (useZip) { isLib = true; if (zlibj.read(n + ".class", out)) return true; isLib = false; return zapp.read(n + ".class", out); }
 		isLib = true;
 		if (readFile(lib + "/" + n + ".class", out)) return true;
 		isLib = false;

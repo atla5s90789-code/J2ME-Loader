@@ -277,6 +277,12 @@ public class AppsListFragment extends Fragment implements MenuProvider {
 			alertRename(appItem);
 		} else if (itemId == R.id.action_context_settings) {
 			Config.startApp(requireActivity(), appItem.getTitle(), appItem.getPathExt(), true);
+		} else if (itemId == R.id.action_context_engine) {
+			android.content.Intent engine = new android.content.Intent(requireActivity(),
+					ru.playsoftware.j2meloader.engine.EngineActivity.class);
+			engine.putExtra(ru.playsoftware.j2meloader.engine.EngineActivity.EXTRA_APP_PATH, appItem.getPathExt());
+			engine.putExtra(ru.playsoftware.j2meloader.util.Constants.KEY_MIDLET_NAME, appItem.getTitle());
+			startActivity(engine);
 		} else if (itemId == R.id.action_context_reinstall) {
 			InstallerDialog.newInstance(appItem.getId()).show(getParentFragmentManager(), "installer");
 		} else if (itemId == R.id.action_context_delete) {

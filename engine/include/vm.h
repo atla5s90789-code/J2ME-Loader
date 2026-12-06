@@ -138,6 +138,7 @@ struct Thread {
 	u1 state;
 	u1 interrupted;
 	u1 reacq;       // after wait(): must re-acquire monitor on waitObj
+	u1 retry;       // native asks the interpreter to re-execute the invoke (after pushing <clinit>)
 	u2 id;
 	u4 wake;        // virtual ms
 	Ref obj;        // java.lang.Thread
@@ -159,6 +160,9 @@ struct HostCallbacks {
 	std::function<bool(const std::string& name, std::vector<u1>& out, bool& isLib)> loadClassBytes;
 	std::function<bool(const std::string& path, std::vector<u1>& out)> loadResource;
 	std::function<std::string(const std::string& key, bool& found)> getProperty;
+	std::function<bool(const std::string& enc, const u1* d, int n, std::vector<u2>& out)> decode;
+	std::function<bool(const std::string& enc, const u2* c, int n, std::vector<u1>& out)> encode;
+	std::function<void(int code)> onExit;
 };
 
 // ---- the VM -------------------------------------------------------------------------------------
@@ -265,6 +269,8 @@ struct VM {
 	bool loadState(const std::vector<u1>& in);
 	u4 stateHash();
 };
+
+
 
 void registerCoreNatives(VM& vm);
 

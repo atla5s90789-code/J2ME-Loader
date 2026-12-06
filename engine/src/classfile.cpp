@@ -66,7 +66,7 @@ Class* VM::defineClass(const std::vector<u1>& data, bool isLib) {
 				break;
 			}
 			case CP_INT: case CP_FLOAT: e.w0 = r.r4(); break;
-			case CP_LONG: case CP_DOUBLE: e.w0 = r.r4(); e.w1 = r.r4(); i++; break;
+			case CP_LONG: case CP_DOUBLE: e.w1 = r.r4(); e.w0 = r.r4(); i++; break;
 			case CP_CLASS: case CP_STRING: e.a = r.r2(); break;
 			case CP_FIELD: case CP_METHOD: case CP_IMETHOD: case CP_NAMETYPE: e.a = r.r2(); e.b = r.r2(); break;
 			default: return nullptr;
@@ -140,7 +140,7 @@ Class* VM::defineClass(const std::vector<u1>& data, bool isLib) {
 	}
 	if (r.bad) { delete c; return nullptr; }
 	// register
-	if (classes.empty()) classes.push_back(nullptr);
+	if (classes.empty()) { classes.push_back(nullptr); classInit.push_back(2); mirrors.push_back(0); }
 	c->id = (u2)classes.size();
 	classes.push_back(c);
 	classByName[name] = c;
@@ -175,6 +175,11 @@ void VM::linkClass(Class* c) {
 		if (it != natives.end()) m->native = it->second;
 		else if (m->access & ACC_NATIVE) log(2, "unbound native %s", key.c_str());
 	}
+	auto slotOf = [&](const char* n) { for (Field& f : c->fields) if (f.name == n) return f.slot; return 0u; };
+	if (c->name == "java/lang/String") { strValueSlot = slotOf("value"); strCountSlot = slotOf("count"); }
+	else if (c->name == "java/lang/Throwable") thrMsgSlot = slotOf("message");
+	else if (c->name == "java/lang/Class") clsIdSlot = slotOf("id");
+	else if (c->name == "java/lang/Thread") thrTargetSlot = slotOf("target");
 	if (c->name == "java/lang/Object") cObject = c;
 	else if (c->name == "java/lang/String") cString = c;
 	else if (c->name == "java/lang/Class") cClass = c;
@@ -211,7 +216,7 @@ Class* VM::arrayClassOf(const std::string& name) {
 		}
 	}
 	c->super = cObject ? cObject : findClass("java/lang/Object");
-	if (classes.empty()) classes.push_back(nullptr);
+	if (classes.empty()) { classes.push_back(nullptr); classInit.push_back(2); mirrors.push_back(0); }
 	c->id = (u2)classes.size();
 	classes.push_back(c);
 	classByName[name] = c;

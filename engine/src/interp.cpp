@@ -178,6 +178,13 @@ bool VM::execute(Thread& t, u4 budget) {
 				Ref s = intern(cls->cp[e.a].str);
 				if (!s) THROWN("java/lang/OutOfMemoryError", nullptr);
 				PUSH(s);
+			} else if (e.tag == CP_CLASS) {
+				pc = opPc; SAVE(); pc = opPc + (op == 0x12 ? 2 : 3);
+				Class* c = resolveClass(cls, idx);
+				if (!c) THROWN("java/lang/NoClassDefFoundError", nullptr);
+				Ref mr = mirrorOf(c);
+				if (!mr) THROWN("java/lang/OutOfMemoryError", nullptr);
+				PUSH(mr);
 			} else PUSH(e.w0);
 			break;
 		}
@@ -333,7 +340,7 @@ bool VM::execute(Thread& t, u4 budget) {
 				pc = opPc; SAVE();
 				if (!initClass(t, e->fieldOwner)) { if (t.exc) goto handle_exc; RELOAD(); break; }
 			}
-			pc += 2;
+			pc = opPc + 3;
 			u4* p = staticPtr(e->rfield->slot);
 			if (op == 0xb2) { PUSH(p[0]); if (e->rfield->isWide) PUSH(p[1]); }
 			else { if (e->rfield->isWide) { p[1] = POP(); } p[0] = POP(); }
@@ -365,7 +372,7 @@ bool VM::execute(Thread& t, u4 budget) {
 					pc = opPc; SAVE();
 					if (!initClass(t, callee->cls)) { if (t.exc) goto handle_exc; RELOAD(); break; }
 				}
-				pc += 2;
+				pc = opPc + 3;
 			} else {
 				Ref recv = t.stack[argBase];
 				if (!recv) THROWN("java/lang/NullPointerException", nullptr);
@@ -377,6 +384,7 @@ bool VM::execute(Thread& t, u4 budget) {
 				}
 				pc += (op == 0xb9) ? 4 : 2;
 			}
+			u4 nf = t.nframes;
 			if (callee->access & ACC_SYNCHRONIZED) {
 				Ref lockObj = callee->isStatic() ? mirrorOf(callee->cls) : t.stack[argBase];
 				if (!monitorEnter(t, lockObj)) {  // blocked: retry whole invoke later
@@ -398,6 +406,7 @@ bool VM::execute(Thread& t, u4 budget) {
 				RELOAD(); break;
 			}
 			// native finished
+			if (t.nframes != nf) { if (t.retry) { t.retry = 0; t.frames[nf - 1].pc = opPc; } RELOAD(); break; }
 			t.sp = argBase + callee->retSlots;
 			S = t.stack + t.sp;
 			if (t.exc) goto handle_exc;
@@ -411,7 +420,7 @@ bool VM::execute(Thread& t, u4 budget) {
 				pc = opPc; SAVE();
 				if (!initClass(t, c)) { if (t.exc) goto handle_exc; RELOAD(); break; }
 			}
-			pc += 2;
+			pc = opPc + 3;
 			if (c->access & (ACC_ABSTRACT | ACC_INTERFACE)) THROWN("java/lang/InstantiationError", nullptr);
 			SAVE();
 			Ref r = allocObject(c);

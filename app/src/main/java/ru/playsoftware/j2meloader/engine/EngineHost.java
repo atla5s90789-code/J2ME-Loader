@@ -19,6 +19,8 @@ public final class EngineHost {
 	private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 	private final HashMap<Integer, Player> players = new HashMap<>();
 	private int nextPlayer = 1;
+	// MediaPlayer.prepare() can block for hundreds of ms; never do it on the engine thread
+	private final java.util.concurrent.ExecutorService audioExec = java.util.concurrent.Executors.newSingleThreadExecutor();
 
 	private static final class Player {
 		MediaPlayer mp;
@@ -137,18 +139,29 @@ public final class EngineHost {
 	public synchronized void audioPlay(int h, int loops) {
 		Player p = players.get(h);
 		if (p == null) return;
-		try {
-			MediaPlayer mp = prepare(p);
-			p.loops = loops;
-			mp.setLooping(loops < 0);
-			float v = p.volume / 100f;
-			mp.setVolume(v, v);
-			mp.seekTo(0);
-			mp.start();
-			p.playing = true;
-		} catch (Throwable t) {
-			Log.w(TAG, "audioPlay failed", t);
-		}
+		p.loops = loops;
+		p.playing = true;
+		audioExec.execute(() -> {
+			try {
+				synchronized (EngineHost.this) {
+					if (players.get(h) != p) return;
+				}
+				MediaPlayer mp = prepare(p);
+				synchronized (EngineHost.this) {
+					if (players.get(h) != p || !p.playing) return;
+					mp.setLooping(p.loops < 0);
+					float v = p.volume / 100f;
+					mp.setVolume(v, v);
+					mp.seekTo(0);
+					mp.start();
+				}
+			} catch (Throwable t) {
+				Log.w(TAG, "audioPlay failed", t);
+				synchronized (EngineHost.this) {
+					p.playing = false;
+				}
+			}
+		});
 	}
 
 	public synchronized void audioStop(int h) {

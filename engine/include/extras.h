@@ -18,21 +18,22 @@ private:
 	std::map<std::string, Entry> entries_;
 };
 
-// Ring of compressed snapshots for rewind (keyframe + XOR deltas against it).
+// Rewind ring: the newest snapshot is kept whole; older ones are stored as reverse page deltas.
 class Rewind {
 public:
-	Rewind(int maxEntries = 60, int keyEvery = 8) : max_(maxEntries), keyEvery_(keyEvery) {}
+	Rewind(int maxEntries = 60, int = 8) : max_(maxEntries) {}
 	void push(VM& vm);
 	bool pop(VM& vm, int steps = 1);   // restores an older state; false if nothing available
-	int size() const { return (int)items_.size(); }
-	void clear() { items_.clear(); key_.clear(); count_ = 0; }
+	int size() const { return newest_.empty() ? 0 : (int)deltas_.size() + 1; }
+	void clear() { newest_.clear(); deltas_.clear(); }
 private:
-	struct Item { bool isKey; std::vector<u1> z; u4 rawSize; u4 keyId; };
-	bool rawOf(size_t idx, std::vector<u1>& out);
-	int max_, keyEvery_; u4 count_ = 0; bool forceKey_ = false;
-	std::vector<u1> key_; u4 keyId_ = 0;
-	std::vector<Item> items_;
-	std::map<u4, std::vector<u1>> keys_;   // keyId -> raw keyframe (compressed)
+	struct Delta { u4 bodySize = 0; std::vector<u4> pages; std::vector<u1> data; std::vector<u1> tail; };
+	static const u4 PAGE = 1024;
+	static void makeDelta(const std::vector<u1>& older, const std::vector<u1>& newer, Delta& d);
+	static void applyDelta(std::vector<u1>& raw, const Delta& d);
+	int max_;
+	std::vector<u1> newest_;
+	std::vector<Delta> deltas_;   // deltas_[i] turns entry i+1 into entry i
 };
 
 }  // namespace jvm

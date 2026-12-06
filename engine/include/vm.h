@@ -193,6 +193,7 @@ struct VM {
 	static const int NBINS = 65;     // bins for sizes 16..512 step 8, then large
 	u4 bins[NBINS];                  // head of free lists (block offsets, 0 = empty)
 	u4 usedBytes = 0;
+	u4 bytesSinceGc = 0;             // allocation volume since the last collection
 
 	// threads/monitors
 	Thread* threads = nullptr;       // MAX_THREADS

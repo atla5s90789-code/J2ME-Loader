@@ -199,6 +199,8 @@ FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmid
 	vm.host.audioVolume = [e](int h, int l) { e->env->CallVoidMethod(e->host, e->mAVol, h, l); };
 	vm.host.audioPlaying = [e](int h) -> bool { return e->env->CallBooleanMethod(e->host, e->mAPlaying, h); };
 
+	// warm the glyph cache so the first frames don't stall on JNI text rendering
+	{ Glyph g; for (int px : {12, 16, 20}) for (int bold = 0; bold < 2; bold++) for (u2 ch = 32; ch < 127; ch++) vm.host.glyph(ch, px, bold != 0, g); }
 	if (!vm.init(48 * 1024 * 1024)) { env->DeleteGlobalRef(e->host); delete e; return 0; }
 	for (const char* c : {"java/lang/Object", "java/lang/Class", "java/lang/String", "java/lang/Throwable", "java/lang/Thread", "java/lang/System"})
 		if (!vm.findClass(c)) { LOG("missing core class %s", c); env->DeleteGlobalRef(e->host); delete e; return 0; }

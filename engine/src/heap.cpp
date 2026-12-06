@@ -43,6 +43,8 @@ static void binPush(VM& vm, u4 off, u4 size) {
 Ref VM::allocRaw(u4 payload, u2 cls, u1 kind) {
 	u4 total = align8(8 + payload);
 	if (total < 16) total = 16;
+	if (bytesSinceGc > 3u * 1024 * 1024) gc();   // keep the heap (and snapshots) compact
+	bytesSinceGc += total;
 	for (int attempt = 0; attempt < 2; attempt++) {
 		u4 got = 0, gotSize = 0;
 		if (total <= 512) {
@@ -93,6 +95,7 @@ Ref VM::allocArray(Class* ac, i4 len) {
 
 // ---- GC: conservative roots, precise heap scan, non-moving mark/sweep --------------------------
 void VM::gc() {
+	bytesSinceGc = 0;
 	std::vector<Ref> st;
 	auto push = [&](u4 v) {
 		if (isObj(v)) { ObjHdr* h = hdr(v); if (!(h->flags & 1)) { h->flags |= 1; st.push_back(v); } }

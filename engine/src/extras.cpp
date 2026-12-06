@@ -53,67 +53,49 @@ bool ZipArchive::read(const std::string& name, std::vector<u1>& out) const {
 std::vector<std::string> ZipArchive::names() const { std::vector<std::string> v; for (auto& k : entries_) v.push_back(k.first); return v; }
 
 // ---- Rewind -----------------------------------------------------------------------------
-static void zpack(const std::vector<u1>& raw, std::vector<u1>& z) {
-	uLongf cap = compressBound(raw.size()); z.resize(cap);
-	compress2(z.data(), &cap, raw.data(), raw.size(), 1); z.resize(cap);
+static u4 tailOffOf(const std::vector<u1>& raw) { u4 v = 0; memcpy(&v, raw.data() + 36, 4); return v; }  // SnapHdr::tailOff
+
+void Rewind::makeDelta(const std::vector<u1>& older, const std::vector<u1>& newer, Delta& d) {
+	u4 oBody = tailOffOf(older), nBody = tailOffOf(newer);
+	d.bodySize = oBody;
+	for (u4 p = 0; p * PAGE < oBody; p++) {
+		u4 off = p * PAGE, len = std::min<u4>(PAGE, oBody - off);
+		bool same = off + len <= nBody && memcmp(&older[off], &newer[off], len) == 0;
+		if (!same) { d.pages.push_back(p); d.data.insert(d.data.end(), older.begin() + off, older.begin() + off + len); }
+	}
+	d.tail.assign(older.begin() + oBody, older.end());
 }
-static bool zunpack(const std::vector<u1>& z, u4 rawSize, std::vector<u1>& raw) {
-	raw.resize(rawSize); uLongf n = rawSize;
-	return uncompress(raw.data(), &n, z.data(), z.size()) == Z_OK && n == rawSize;
+
+void Rewind::applyDelta(std::vector<u1>& raw, const Delta& d) {
+	raw.resize(d.bodySize);   // body of the older state (shrinks or grows with zero fill)
+	size_t pos = 0;
+	for (u4 p : d.pages) {
+		u4 off = p * PAGE, len = std::min<u4>(PAGE, d.bodySize - off);
+		memcpy(&raw[off], &d.data[pos], len); pos += len;
+	}
+	raw.insert(raw.end(), d.tail.begin(), d.tail.end());
 }
 
 void Rewind::push(VM& vm) {
 	std::vector<u1> raw; vm.captureRaw(raw);
-	Item it; it.rawSize = (u4)raw.size();
-	bool needKey = items_.empty() || forceKey_ || (count_ % keyEvery_) == 0; forceKey_ = false;
-	if (needKey) {
-		keyId_++; it.isKey = true; it.keyId = keyId_; key_ = raw;
-		zpack(raw, it.z); keys_[keyId_] = it.z;
-	} else {
-		it.isKey = false; it.keyId = keyId_;
-		std::vector<u1> d(raw.size());
-		for (size_t i = 0; i < raw.size(); i++) d[i] = raw[i] ^ (i < key_.size() ? key_[i] : 0);
-		zpack(d, it.z);
+	if (!newest_.empty()) {
+		Delta d; makeDelta(newest_, raw, d);
+		deltas_.push_back(std::move(d));
+		while ((int)deltas_.size() >= max_) deltas_.erase(deltas_.begin());
 	}
-	count_++;
-	items_.push_back(std::move(it));
-	while ((int)items_.size() > max_) items_.erase(items_.begin());
-	// drop keyframes that no item refers to
-	for (auto k = keys_.begin(); k != keys_.end();) {
-		bool used = false; for (auto& i : items_) if (i.keyId == k->first) { used = true; break; }
-		if (used) ++k; else k = keys_.erase(k);
-	}
-}
-
-bool Rewind::rawOf(size_t idx, std::vector<u1>& out) {
-	Item& it = items_[idx];
-	if (it.isKey) return zunpack(it.z, it.rawSize, out);
-	auto k = keys_.find(it.keyId);
-	if (k == keys_.end()) return false;
-	// key raw size unknown from the map: first item with that key id that isKey has it, else use stored size
-	std::vector<u1> keyRaw, d;
-	uLongf kn = 0; (void)kn;
-	// keyframes are stored compressed; unpack with a generous buffer by trial using the zlib stream size hint
-	u4 ksize = 0;
-	for (auto& i2 : items_) if (i2.isKey && i2.keyId == it.keyId) ksize = i2.rawSize;
-	if (!ksize) ksize = it.rawSize;
-	if (!zunpack(k->second, ksize, keyRaw)) return false;
-	if (!zunpack(it.z, it.rawSize, d)) return false;
-	out.resize(it.rawSize);
-	for (size_t i = 0; i < out.size(); i++) out[i] = d[i] ^ (i < keyRaw.size() ? keyRaw[i] : 0);
-	return true;
+	newest_ = std::move(raw);
 }
 
 bool Rewind::pop(VM& vm, int steps) {
-	if (items_.empty()) return false;
-	// the newest entry is "now-ish"; step back `steps` entries and drop everything newer
-	int target = (int)items_.size() - steps;
-	if (target < 0) target = 0;
-	std::vector<u1> raw;
-	if (!rawOf(target, raw)) return false;
-	if (!vm.restoreRaw(raw)) return false;
-	items_.resize(target);
-	count_ = (u4)items_.size(); forceKey_ = true;
+	if (newest_.empty()) return false;
+	if (steps < 1) steps = 1;
+	std::vector<u1> cur = newest_;
+	int used = 0;
+	for (int i = 1; i < steps && !deltas_.empty(); i++) { applyDelta(cur, deltas_.back()); deltas_.pop_back(); used++; }
+	if (!vm.restoreRaw(cur)) return false;
+	// the state we just restored is consumed; the previous one becomes the newest
+	if (!deltas_.empty()) { applyDelta(cur, deltas_.back()); deltas_.pop_back(); newest_ = std::move(cur); }
+	else newest_.clear();
 	return true;
 }
 

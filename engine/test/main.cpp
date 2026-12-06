@@ -7,6 +7,7 @@
 #include <map>
 #include <deque>
 #include <array>
+#include <chrono>
 using namespace jvm;
 
 static bool readFile(const std::string& p, std::vector<u1>& out) {
@@ -143,6 +144,8 @@ int main(int argc, char** argv) {
 		if (f) fclose(f);
 		fprintf(stderr, "frames=%u\n", vm->frames);
 	}
+	{ auto t0 = std::chrono::steady_clock::now(); std::vector<u1> raw; vm->captureRaw(raw); auto t1 = std::chrono::steady_clock::now(); Rewind rw; rw.push(*vm); auto t2 = std::chrono::steady_clock::now();
+	  fprintf(stderr, "heapTop=%u used=%u raw=%zu capture=%lldus rewindPush=%lldus\n", vm->heapTop, vm->usedBytes, raw.size(), (long long)std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count(), (long long)std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count()); }
 	fprintf(stderr, "done: instr=%llu now=%u used=%u\n", (unsigned long long)vm->instrCount, vm->now, vm->usedBytes);
 	return 0;
 }

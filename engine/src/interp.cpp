@@ -23,7 +23,10 @@ bool VM::assignable(Class* from, Class* to) {
 
 Class* VM::resolveClass(Class* c, u2 idx) {
 	CpEntry& e = c->cp[idx];
-	if (!e.rcls) e.rcls = findClass(c->cp[e.a].str);
+	if (!e.rcls) {
+		e.rcls = findClass(c->cp[e.a].str);
+		if (!e.rcls) log(3, "class not found: %s (referenced from %s)", c->cp[e.a].str.c_str(), c->name.c_str());
+	}
 	return e.rcls;
 }
 
@@ -60,6 +63,15 @@ static CpEntry* resolveMethodRef(VM& vm, Class* c, u2 idx) {
 		e.w0 = e.rmeth->sigId;
 	}
 	return &e;
+}
+
+
+static std::string describeRef(Class* c, u2 idx) {
+	CpEntry& e = c->cp[idx];
+	if (e.tag != CP_FIELD && e.tag != CP_METHOD && e.tag != CP_IMETHOD) return "?";
+	const std::string& cn = c->cp[c->cp[e.a].a].str;
+	CpEntry& nt = c->cp[e.b];
+	return cn + "." + c->cp[nt.a].str + c->cp[nt.b].str;
 }
 
 bool VM::pushFrame(Thread& t, Method* m, u4 argBase) {
@@ -335,7 +347,7 @@ bool VM::execute(Thread& t, u4 budget) {
 		}
 		case 0xb2: case 0xb3: {  // getstatic / putstatic
 			CpEntry* e = resolveFieldRef(*this, cls, RD2(pc));
-			if (!e) THROWN("java/lang/NoSuchFieldError", nullptr);
+			if (!e) { std::string d = describeRef(cls, RD2(pc)); log(3, "NoSuchFieldError: %s (from %s.%s)", d.c_str(), cls->name.c_str(), m->name.c_str()); THROWN("java/lang/NoSuchFieldError", d.c_str()); }
 			if (classInit[e->fieldOwner->id] == 0) {
 				pc = opPc; SAVE();
 				if (!initClass(t, e->fieldOwner)) { if (t.exc) goto handle_exc; RELOAD(); break; }
@@ -348,7 +360,7 @@ bool VM::execute(Thread& t, u4 budget) {
 		}
 		case 0xb4: case 0xb5: {  // getfield / putfield
 			CpEntry* e = resolveFieldRef(*this, cls, RD2(pc));
-			if (!e) THROWN("java/lang/NoSuchFieldError", nullptr);
+			if (!e) { std::string d = describeRef(cls, RD2(pc)); log(3, "NoSuchFieldError: %s (from %s.%s)", d.c_str(), cls->name.c_str(), m->name.c_str()); THROWN("java/lang/NoSuchFieldError", d.c_str()); }
 			pc += 2;
 			bool w = e->rfield->isWide;
 			if (op == 0xb4) {
@@ -364,7 +376,7 @@ bool VM::execute(Thread& t, u4 budget) {
 		}
 		case 0xb6: case 0xb7: case 0xb8: case 0xb9: {  // invoke*
 			CpEntry* e = resolveMethodRef(*this, cls, RD2(pc));
-			if (!e) THROWN("java/lang/NoSuchMethodError", nullptr);
+			if (!e) { std::string d = describeRef(cls, RD2(pc)); log(3, "NoSuchMethodError: %s (from %s.%s)", d.c_str(), cls->name.c_str(), m->name.c_str()); THROWN("java/lang/NoSuchMethodError", d.c_str()); }
 			Method* callee = e->rmeth;
 			u4 argBase = (u4)(S - t.stack) - callee->argSlots;
 			if (op == 0xb8) {

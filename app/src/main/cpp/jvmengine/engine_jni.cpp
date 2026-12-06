@@ -1,0 +1,313 @@
+// JNI glue between the Android app and the J2ME engine.
+#include <jni.h>
+#include <android/log.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <deque>
+#include <unordered_map>
+#include <unordered_set>
+#include <array>
+#include <mutex>
+#include <chrono>
+#include <cstdio>
+#include "vm.h"
+#include "extras.h"
+
+using namespace jvm;
+
+#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "JvmEngine", __VA_ARGS__)
+
+namespace {
+
+struct Engine {
+	VM vm;
+	ZipArchive lib, app;
+	Rewind rewind{60, 8};
+	std::mutex evMutex;
+	std::deque<std::array<int, 3>> events;
+	std::map<std::string, std::vector<u1>> rms;
+	std::string dataDir, manifest;
+	int sw = 240, sh = 320;
+	std::vector<u4> frame; int fw = 0, fh = 0;
+	JavaVM* jvm = nullptr;
+	jobject host = nullptr;
+	JNIEnv* env = nullptr;   // valid during a native call (all callbacks are synchronous)
+	jmethodID mGlyph, mDecode, mEncode, mLog, mAOpen, mAPlay, mAStop, mAClose, mAVol, mAPlaying;
+	bool started = false;
+	std::unordered_map<u4, Glyph> glyphCache; std::unordered_set<u4> glyphMiss;
+	~Engine() {}
+};
+
+std::string rmsPath(Engine* e, const std::string& n) {
+	std::string f; for (char c : n) f += (isalnum((u1)c) || c == '_' || c == '-') ? c : '_';
+	return e->dataDir + "/" + f + ".rms";
+}
+void persistRms(Engine* e, const std::string& name) {
+	auto it = e->rms.find(name);
+	std::string p = rmsPath(e, name);
+	if (it == e->rms.end()) { remove(p.c_str()); return; }
+	FILE* f = fopen(p.c_str(), "wb"); if (!f) return;
+	u4 nl = (u4)name.size(); fwrite(&nl, 4, 1, f); fwrite(name.data(), 1, nl, f);
+	fwrite(it->second.data(), 1, it->second.size(), f); fclose(f);
+}
+void loadRmsDir(Engine* e) {
+	DIR* d = opendir(e->dataDir.c_str()); if (!d) return;
+	while (dirent* de = readdir(d)) {
+		std::string fn = de->d_name;
+		if (fn.size() < 5 || fn.substr(fn.size() - 4) != ".rms") continue;
+		FILE* f = fopen((e->dataDir + "/" + fn).c_str(), "rb"); if (!f) continue;
+		u4 nl = 0; if (fread(&nl, 4, 1, f) == 1 && nl < 256) {
+			std::string name(nl, 0); if (fread(&name[0], 1, nl, f) == nl) {
+				std::vector<u1> data; u1 buf[4096]; size_t n;
+				while ((n = fread(buf, 1, sizeof buf, f)) > 0) data.insert(data.end(), buf, buf + n);
+				e->rms[name] = data;
+			}
+		}
+		fclose(f);
+	}
+	closedir(d);
+}
+
+jstring jstr(JNIEnv* env, const std::string& s) { return env->NewStringUTF(s.c_str()); }
+
+}  // namespace
+
+extern "C" {
+
+#define FN(ret, name) JNIEXPORT ret JNICALL Java_ru_playsoftware_j2meloader_engine_NativeEngine_##name
+
+FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmidlet, jstring jdata, jint w, jint h, jobject host) {
+	Engine* e = new Engine();
+	const char* l = env->GetStringUTFChars(jlib, nullptr); std::string libp = l; env->ReleaseStringUTFChars(jlib, l);
+	const char* a = env->GetStringUTFChars(japp, nullptr); std::string appp = a; env->ReleaseStringUTFChars(japp, a);
+	const char* m = env->GetStringUTFChars(jmidlet, nullptr); std::string midlet = m; env->ReleaseStringUTFChars(jmidlet, m);
+	const char* d = env->GetStringUTFChars(jdata, nullptr); e->dataDir = d; env->ReleaseStringUTFChars(jdata, d);
+	mkdir(e->dataDir.c_str(), 0775);
+	e->sw = w; e->sh = h;
+	env->GetJavaVM(&e->jvm);
+	e->host = env->NewGlobalRef(host);
+	jclass hc = env->GetObjectClass(host);
+	e->mGlyph = env->GetMethodID(hc, "glyph", "(IIZ)[I");
+	e->mDecode = env->GetMethodID(hc, "decode", "([BLjava/lang/String;)[C");
+	e->mEncode = env->GetMethodID(hc, "encode", "([CLjava/lang/String;)[B");
+	e->mLog = env->GetMethodID(hc, "log", "(ILjava/lang/String;)V");
+	e->mAOpen = env->GetMethodID(hc, "audioOpen", "([BLjava/lang/String;)I");
+	e->mAPlay = env->GetMethodID(hc, "audioPlay", "(II)V");
+	e->mAStop = env->GetMethodID(hc, "audioStop", "(I)V");
+	e->mAClose = env->GetMethodID(hc, "audioClose", "(I)V");
+	e->mAVol = env->GetMethodID(hc, "audioVolume", "(II)V");
+	e->mAPlaying = env->GetMethodID(hc, "audioPlaying", "(I)Z");
+	e->env = env;
+	if (!e->lib.open(libp)) { LOG("cannot open engine lib %s", libp.c_str()); env->DeleteGlobalRef(e->host); delete e; return 0; }
+	if (!e->app.open(appp)) { LOG("cannot open app jar %s", appp.c_str()); env->DeleteGlobalRef(e->host); delete e; return 0; }
+	std::vector<u1> mf; if (e->app.read("META-INF/MANIFEST.MF", mf)) e->manifest.assign(mf.begin(), mf.end());
+	loadRmsDir(e);
+
+	VM& vm = e->vm;
+	vm.host.log = [e](int lv, const std::string& s) {
+		JNIEnv* en = e->env; if (!en) return;
+		jstring js = en->NewStringUTF(s.c_str()); en->CallVoidMethod(e->host, e->mLog, lv, js); en->DeleteLocalRef(js);
+	};
+	vm.host.loadClassBytes = [e](const std::string& n, std::vector<u1>& out, bool& isLib) {
+		std::string f = n + ".class";
+		if (e->lib.read(f, out)) { isLib = true; return true; }
+		isLib = false; return e->app.read(f, out);
+	};
+	vm.host.loadResource = [e](const std::string& p, std::vector<u1>& out) {
+		std::string f = p.size() && p[0] == '/' ? p.substr(1) : p;
+		return e->app.read(f, out);
+	};
+	vm.host.getProperty = [e](const std::string& k, bool& f) -> std::string {
+		f = true;
+		if (k.compare(0, 4, "app:") == 0) {
+			std::string key = k.substr(4) + ": ", m = "\n" + e->manifest;
+			size_t p = m.find("\n" + key);
+			if (p != std::string::npos) { size_t b = p + 1 + key.size(), en = m.find_first_of("\r\n", b); return m.substr(b, en - b); }
+			f = false; return "";
+		}
+		if (k == "microedition.platform") return "Nokia6233/05.10";
+		if (k == "microedition.encoding") return "UTF-8";
+		if (k == "microedition.locale") return "en-US";
+		if (k == "microedition.profiles") return "MIDP-2.0";
+		if (k == "microedition.configuration") return "CLDC-1.1";
+		if (k == "microedition.commports") return "";
+		if (k == "file.separator") return "/";
+		if (k == "os.name") return "Linux (Android)";
+		f = false; return "";
+	};
+	vm.host.glyph = [e](u2 ch, int px, bool bold, Glyph& g) -> bool {
+		u4 key = ((u4)px << 17) | ((u4)bold << 16) | ch;
+		auto hit = e->glyphCache.find(key); if (hit != e->glyphCache.end()) { g = hit->second; return true; }
+		if (e->glyphMiss.count(key)) return false;
+		JNIEnv* en = e->env; if (!en) return false;
+		jintArray r = (jintArray)en->CallObjectMethod(e->host, e->mGlyph, (jint)ch, (jint)px, (jboolean)bold);
+		if (!r) { e->glyphMiss.insert(key); return false; }
+		jsize n = en->GetArrayLength(r);
+		if (n < 5) { en->DeleteLocalRef(r); e->glyphMiss.insert(key); return false; }
+		std::vector<jint> v(n); en->GetIntArrayRegion(r, 0, n, v.data()); en->DeleteLocalRef(r);
+		g.w = v[0]; g.h = v[1]; g.bx = v[2]; g.by = v[3]; g.adv = v[4];
+		g.a.resize((size_t)g.w * g.h);
+		for (size_t i = 0; i < g.a.size() && 5 + i < (size_t)n; i++) g.a[i] = (u1)v[5 + i];
+		e->glyphCache[key] = g;
+		return true;
+	};
+	vm.host.decode = [e](const std::string& enc, const u1* d, int n, std::vector<u2>& out) -> bool {
+		JNIEnv* en = e->env; if (!en || enc.empty()) return false;
+		std::string up; for (char c : enc) up += (char)toupper(c);
+		if (up == "UTF-8" || up == "UTF8" || up == "ISO-8859-1") return false;
+		jbyteArray b = en->NewByteArray(n); en->SetByteArrayRegion(b, 0, n, (const jbyte*)d);
+		jstring je = en->NewStringUTF(enc.c_str());
+		jcharArray r = (jcharArray)en->CallObjectMethod(e->host, e->mDecode, b, je);
+		en->DeleteLocalRef(b); en->DeleteLocalRef(je);
+		if (!r) { if (en->ExceptionCheck()) en->ExceptionClear(); return false; }
+		jsize cn = en->GetArrayLength(r); out.resize(cn);
+		en->GetCharArrayRegion(r, 0, cn, (jchar*)out.data()); en->DeleteLocalRef(r); return true;
+	};
+	vm.host.encode = [e](const std::string& enc, const u2* c, int n, std::vector<u1>& out) -> bool {
+		JNIEnv* en = e->env; if (!en || enc.empty()) return false;
+		std::string up; for (char ch : enc) up += (char)toupper(ch);
+		if (up == "UTF-8" || up == "UTF8" || up == "ISO-8859-1") return false;
+		jcharArray ca = en->NewCharArray(n); en->SetCharArrayRegion(ca, 0, n, (const jchar*)c);
+		jstring je = en->NewStringUTF(enc.c_str());
+		jbyteArray r = (jbyteArray)en->CallObjectMethod(e->host, e->mEncode, ca, je);
+		en->DeleteLocalRef(ca); en->DeleteLocalRef(je);
+		if (!r) { if (en->ExceptionCheck()) en->ExceptionClear(); return false; }
+		jsize bn = en->GetArrayLength(r); out.resize(bn);
+		en->GetByteArrayRegion(r, 0, bn, (jbyte*)out.data()); en->DeleteLocalRef(r); return true;
+	};
+	vm.host.pollEvent = [e](int* ev) {
+		std::lock_guard<std::mutex> g(e->evMutex);
+		if (e->events.empty()) return false;
+		for (int i = 0; i < 3; i++) ev[i] = e->events.front()[i];
+		e->events.pop_front(); return true;
+	};
+	vm.host.onFlush = [e](const u4* p, int w, int h) { e->frame.assign(p, p + (size_t)w * h); e->fw = w; e->fh = h; };
+	vm.host.screenProp = [e](int which) { return which == 0 ? e->sw : e->sh; };
+	vm.host.rmsLoad = [e](const std::string& n, std::vector<u1>& o) { auto it = e->rms.find(n); if (it == e->rms.end()) return false; o = it->second; return true; };
+	vm.host.rmsSave = [e](const std::string& n, const std::vector<u1>& d) { e->rms[n] = d; persistRms(e, n); };
+	vm.host.rmsDelete = [e](const std::string& n) { e->rms.erase(n); persistRms(e, n); };
+	vm.host.rmsList = [e]() { std::vector<std::string> l; for (auto& k : e->rms) l.push_back(k.first); return l; };
+	vm.host.audioOpen = [e](const std::vector<u1>& d, const std::string& t) -> int {
+		JNIEnv* en = e->env; if (!en) return -1;
+		jbyteArray b = en->NewByteArray((jsize)d.size()); en->SetByteArrayRegion(b, 0, (jsize)d.size(), (const jbyte*)d.data());
+		jstring js = en->NewStringUTF(t.c_str());
+		int r = en->CallIntMethod(e->host, e->mAOpen, b, js); en->DeleteLocalRef(b); en->DeleteLocalRef(js); return r;
+	};
+	vm.host.audioPlay = [e](int h, int loops) { e->env->CallVoidMethod(e->host, e->mAPlay, h, loops); };
+	vm.host.audioStop = [e](int h) { e->env->CallVoidMethod(e->host, e->mAStop, h); };
+	vm.host.audioClose = [e](int h) { e->env->CallVoidMethod(e->host, e->mAClose, h); };
+	vm.host.audioVolume = [e](int h, int l) { e->env->CallVoidMethod(e->host, e->mAVol, h, l); };
+	vm.host.audioPlaying = [e](int h) -> bool { return e->env->CallBooleanMethod(e->host, e->mAPlaying, h); };
+
+	if (!vm.init(48 * 1024 * 1024)) { env->DeleteGlobalRef(e->host); delete e; return 0; }
+	for (const char* c : {"java/lang/Object", "java/lang/Class", "java/lang/String", "java/lang/Throwable", "java/lang/Thread", "java/lang/System"})
+		if (!vm.findClass(c)) { LOG("missing core class %s", c); env->DeleteGlobalRef(e->host); delete e; return 0; }
+	Class* boot = vm.findClass("jvm/Boot");
+	Method* mm = boot ? vm.findMethod(boot, "main", "([Ljava/lang/String;)V") : nullptr;
+	if (!mm) { LOG("jvm/Boot missing"); env->DeleteGlobalRef(e->host); delete e; return 0; }
+	Ref tobj = vm.allocObject(vm.cThread); vm.pins.push_back(tobj);
+	Ref args = vm.allocArray(vm.arrayClassOf("[Ljava/lang/String;"), 1);
+	vm.pins.push_back(args);
+	Ref s = vm.newString(midlet); ((u4*)vm.arrData(args))[0] = s;
+	u4 av[1] = {args};
+	Thread* t = vm.spawn(tobj, mm, av, 1);
+	if (t && vm.classInit[boot->id] == 0) vm.initClass(*t, boot);
+	vm.pins.clear();
+	e->env = nullptr;
+	return (jlong)(intptr_t)e;
+}
+
+FN(jint, nFrame)(JNIEnv* env, jclass, jlong h, jint dtMs, jint budgetUs) {
+	Engine* e = (Engine*)(intptr_t)h; if (!e) return 0;
+	e->env = env; VM& vm = e->vm;
+	auto t0 = std::chrono::steady_clock::now();
+	u4 target = vm.now + (u4)dtMs;
+	while (vm.now < target && !vm.exitRequested) {
+		u4 step = std::min<u4>(8, target - vm.now);
+		vm.now += step;
+		for (int i = 0; i < 40; i++) {
+			vm.run(20000);
+			if (!vm.hasRunnable()) break;
+			auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+			if (us > budgetUs) break;
+		}
+	}
+	e->env = nullptr;
+	return (jint)vm.frames;
+}
+
+FN(jint, nFrameSize)(JNIEnv*, jclass, jlong h) { Engine* e = (Engine*)(intptr_t)h; return e ? (e->fw << 16) | e->fh : 0; }
+FN(jboolean, nCopyFrame)(JNIEnv* env, jclass, jlong h, jintArray out) {
+	Engine* e = (Engine*)(intptr_t)h; if (!e || e->frame.empty()) return JNI_FALSE;
+	if ((size_t)env->GetArrayLength(out) < e->frame.size()) return JNI_FALSE;
+	env->SetIntArrayRegion(out, 0, (jsize)e->frame.size(), (const jint*)e->frame.data()); return JNI_TRUE;
+}
+FN(void, nEvent)(JNIEnv*, jclass, jlong h, jint type, jint a, jint b) {
+	Engine* e = (Engine*)(intptr_t)h; if (!e) return;
+	std::lock_guard<std::mutex> g(e->evMutex);
+	if (e->events.size() < 256) e->events.push_back({type, a, b});
+}
+FN(jboolean, nExited)(JNIEnv*, jclass, jlong h) { Engine* e = (Engine*)(intptr_t)h; return e && e->vm.exitRequested; }
+
+static const u4 STATE_MAGIC = 0x4A32534D;  // "J2SM"
+FN(jboolean, nSave)(JNIEnv* env, jclass, jlong h, jstring jpath) {
+	Engine* e = (Engine*)(intptr_t)h; if (!e) return JNI_FALSE;
+	const char* p = env->GetStringUTFChars(jpath, nullptr); std::string path = p; env->ReleaseStringUTFChars(jpath, p);
+	std::vector<u1> st; e->vm.saveState(st);
+	std::string tmp = path + ".tmp"; FILE* f = fopen(tmp.c_str(), "wb"); if (!f) return JNI_FALSE;
+	u4 magic = STATE_MAGIC, nr = (u4)e->rms.size();
+	fwrite(&magic, 4, 1, f); fwrite(&nr, 4, 1, f);
+	for (auto& kv : e->rms) {
+		u4 nl = (u4)kv.first.size(), dl = (u4)kv.second.size();
+		fwrite(&nl, 4, 1, f); fwrite(kv.first.data(), 1, nl, f); fwrite(&dl, 4, 1, f); fwrite(kv.second.data(), 1, dl, f);
+	}
+	u4 sl = (u4)st.size(); fwrite(&sl, 4, 1, f); fwrite(st.data(), 1, sl, f);
+	bool ok = fclose(f) == 0 && rename(tmp.c_str(), path.c_str()) == 0;
+	return ok;
+}
+FN(jboolean, nLoad)(JNIEnv* env, jclass, jlong h, jstring jpath) {
+	Engine* e = (Engine*)(intptr_t)h; if (!e) return JNI_FALSE;
+	const char* p = env->GetStringUTFChars(jpath, nullptr); std::string path = p; env->ReleaseStringUTFChars(jpath, p);
+	FILE* f = fopen(path.c_str(), "rb"); if (!f) return JNI_FALSE;
+	u4 magic = 0, nr = 0; std::map<std::string, std::vector<u1>> rms; bool ok = true;
+	if (fread(&magic, 4, 1, f) != 1 || magic != STATE_MAGIC || fread(&nr, 4, 1, f) != 1 || nr > 4096) ok = false;
+	for (u4 i = 0; ok && i < nr; i++) {
+		u4 nl = 0, dl = 0; std::string name; std::vector<u1> d;
+		if (fread(&nl, 4, 1, f) != 1 || nl > 256) { ok = false; break; }
+		name.resize(nl); if (fread(&name[0], 1, nl, f) != nl || fread(&dl, 4, 1, f) != 1 || dl > (64u << 20)) { ok = false; break; }
+		d.resize(dl); if (fread(d.data(), 1, dl, f) != dl) { ok = false; break; }
+		rms[name] = d;
+	}
+	std::vector<u1> st; u4 sl = 0;
+	if (ok && (fread(&sl, 4, 1, f) != 1 || sl > (256u << 20))) ok = false;
+	if (ok) { st.resize(sl); if (fread(st.data(), 1, sl, f) != sl) ok = false; }
+	fclose(f);
+	if (!ok) return JNI_FALSE;
+	e->env = env;
+	bool r = e->vm.loadState(st);
+	e->env = nullptr;
+	if (r) {
+		std::vector<std::string> gone;
+		for (auto& kv : e->rms) if (!rms.count(kv.first)) gone.push_back(kv.first);
+		e->rms = rms;
+		for (auto& n : gone) persistRms(e, n);
+		for (auto& kv : e->rms) persistRms(e, kv.first);
+		{ std::lock_guard<std::mutex> g(e->evMutex); e->events.clear(); e->events.push_back({7, 0, 0}); }
+		e->rewind.clear();
+	}
+	return r;
+}
+FN(void, nRewindPush)(JNIEnv* env, jclass, jlong h) { Engine* e = (Engine*)(intptr_t)h; if (e) { e->env = env; e->rewind.push(e->vm); e->env = nullptr; } }
+FN(jboolean, nRewindPop)(JNIEnv* env, jclass, jlong h, jint steps) {
+	Engine* e = (Engine*)(intptr_t)h; if (!e) return JNI_FALSE;
+	e->env = env; bool r = e->rewind.pop(e->vm, steps); e->env = nullptr;
+	if (r) { std::lock_guard<std::mutex> g(e->evMutex); e->events.clear(); e->events.push_back({7, 0, 0}); }
+	return r;
+}
+FN(jint, nRewindSize)(JNIEnv*, jclass, jlong h) { Engine* e = (Engine*)(intptr_t)h; return e ? e->rewind.size() : 0; }
+FN(void, nDestroy)(JNIEnv* env, jclass, jlong h) {
+	Engine* e = (Engine*)(intptr_t)h; if (!e) return;
+	env->DeleteGlobalRef(e->host); delete e;
+}
+
+}  // extern "C"

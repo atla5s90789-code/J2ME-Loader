@@ -57,9 +57,17 @@ public final class SaveStateManager {
 		return new File(appDir.getParentFile().getParent() + Config.MIDLET_DATA_DIR + appDir.getName());
 	}
 
+	private static volatile String subdir = "";
+
+	/** Selects a sub-directory for states ("" = RMS snapshots, "engine" = new engine states). */
+	public static void setSubdir(String s) {
+		subdir = s == null ? "" : s;
+	}
+
 	public static File stateDir(String appPath) {
 		File appDir = new File(appPath);
-		File d = new File(appDir.getParentFile().getParent() + "/savestates/" + appDir.getName());
+		File d = new File(appDir.getParentFile().getParent() + "/savestates/" + appDir.getName()
+				+ (subdir.isEmpty() ? "" : "/" + subdir));
 		//noinspection ResultOfMethodCallIgnored
 		d.mkdirs();
 		return d;

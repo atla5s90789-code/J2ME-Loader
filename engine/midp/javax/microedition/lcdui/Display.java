@@ -62,6 +62,7 @@ public class Display implements Runnable {
 						}
 					}
 					if (ev[0] == 6 && cur != null) cur.fireCommand(ev[1]);
+					if (ev[0] == 7) paintPending = true;
 				} catch (Throwable t) { System.err.println("event: " + t); }
 			}
 			if (paintPending) { try { doPaint(); } catch (Throwable t) { System.err.println("paint: " + t); } }

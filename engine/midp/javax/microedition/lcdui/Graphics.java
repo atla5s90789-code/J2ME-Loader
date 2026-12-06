@@ -19,6 +19,7 @@ public class Graphics {
 	public int getRedComponent() { return (color >> 16) & 255; }
 	public int getGreenComponent() { return (color >> 8) & 255; }
 	public int getBlueComponent() { return color & 255; }
+	public int getDisplayColor(int c) { return c & 0xFFFFFF; }
 	public int getGrayScale() { return (getRedComponent() + getGreenComponent() + getBlueComponent()) / 3; }
 	public void setColor(int rgb) { color = 0xFF000000 | rgb; }
 	public void setColor(int r, int g, int b) { color = 0xFF000000 | (r << 16) | (g << 8) | b; }

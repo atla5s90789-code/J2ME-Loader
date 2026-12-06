@@ -44,6 +44,8 @@ public class RecordStore {
 		s.refs++; s.closed = false;
 		return s;
 	}
+	public static RecordStore openRecordStore(String name, boolean create, int auth, boolean writable) throws RecordStoreException { return openRecordStore(name, create); }
+	public static RecordStore openRecordStore(String name, String vendor, String suite) throws RecordStoreException { return openRecordStore(name, false); }
 	public static synchronized void deleteRecordStore(String name) throws RecordStoreException {
 		if (open.get(name) != null) throw new RecordStoreException("open");
 		if (load0(name) == null) throw new RecordStoreNotFoundException(name);

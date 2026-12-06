@@ -38,7 +38,17 @@ public class Image {
 		if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > s.w || y + h > s.h) throw new IllegalArgumentException();
 		Image i = new Image(w, h, false);
 		for (int r = 0; r < h; r++) System.arraycopy(s.pix, (y + r) * s.w + x, i.pix, r * w, w);
-		return i;
+		if (tr == 0) return i;
+		int dw = (tr & 4) != 0 ? h : w, dh = (tr & 4) != 0 ? w : h;
+		Image o = new Image(dw, dh, false);
+		Graphics g = new Graphics(new Image(dw, dh, true));
+		for (int k = 0; k < dw * dh; k++) o.pix[k] = 0;
+		Image tmp = new Image(dw, dh, true);
+		Graphics tg = new Graphics(tmp);
+		for (int k = 0; k < dw * dh; k++) tmp.pix[k] = 0;
+		tg.drawRegion(i, 0, 0, w, h, tr, 0, 0, Graphics.TOP | Graphics.LEFT);
+		System.arraycopy(tmp.pix, 0, o.pix, 0, dw * dh);
+		return o;
 	}
 	public static Image createRGBImage(int[] rgb, int w, int h, boolean alpha) {
 		Image i = new Image(w, h, false);

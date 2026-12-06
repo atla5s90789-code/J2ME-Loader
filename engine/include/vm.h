@@ -155,7 +155,23 @@ struct Monitor { Ref obj; u2 owner; u2 count; };
 static const Ref MON_TOMB = 0xFFFFFFFFu;
 static const int MAX_MONITORS = 2048;
 
+struct Glyph { int w = 0, h = 0, bx = 0, by = 0, adv = 0; std::vector<u1> a; };  // 8-bit alpha, by = baseline offset from top
+
 struct HostCallbacks {
+	std::function<bool(u2 ch, int px, bool bold, Glyph& g)> glyph;
+	std::function<bool(int* ev)> pollEvent;                       // ev[3] = type,a,b
+	std::function<void(const u4* argb, int w, int h)> onFlush;
+	std::function<int(int which)> screenProp;                     // 0 width, 1 height
+	std::function<bool(const std::string& name, std::vector<u1>& out)> rmsLoad;
+	std::function<void(const std::string& name, const std::vector<u1>& data)> rmsSave;
+	std::function<void(const std::string& name)> rmsDelete;
+	std::function<std::vector<std::string>()> rmsList;
+	std::function<int(const std::vector<u1>& data, const std::string& type)> audioOpen;
+	std::function<void(int h, int loops)> audioPlay;
+	std::function<void(int h)> audioStop, audioClose;
+	std::function<void(int h, int level)> audioVolume;
+	std::function<bool(int h)> audioPlaying;
+	std::function<bool(const u1* d, int n, int& w, int& h, std::vector<u4>& argb)> decodeImage;  // non-PNG fallback
 	std::function<void(int level, const std::string&)> log;
 	std::function<bool(const std::string& name, std::vector<u1>& out, bool& isLib)> loadClassBytes;
 	std::function<bool(const std::string& path, std::vector<u1>& out)> loadResource;
@@ -205,6 +221,8 @@ struct VM {
 
 	bool oomFlag = false;
 	bool yieldNow = false;
+	bool exitRequested = false;
+	u4 frames = 0;                   // number of frames flushed to the screen
 	std::vector<Ref> pins;           // temporary GC roots held by native code
 
 	VM();
@@ -275,5 +293,7 @@ struct VM {
 
 
 void registerCoreNatives(VM& vm);
+void registerMidpNatives(VM& vm);
+bool decodePng(const u1* d, size_t n, int& w, int& h, std::vector<u4>& argb);
 
 }  // namespace jvm

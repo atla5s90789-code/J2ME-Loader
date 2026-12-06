@@ -3,6 +3,9 @@
 #include <cstdio>
 #include <fstream>
 #include <sstream>
+#include <map>
+#include <deque>
+#include <array>
 using namespace jvm;
 
 static bool readFile(const std::string& p, std::vector<u1>& out) {
@@ -37,26 +40,51 @@ int main(int argc, char** argv) {
 		if (k == "os.name") return "Linux (Android)";
 		f = false; return "";
 	};
+	std::vector<u4> lastFrame; int fw = 0, fh = 0;
+	std::map<std::string, std::vector<u1>> rms;
+	std::deque<std::array<int, 3>> events;
+	vm->host.onFlush = [&](const u4* p, int w, int h) { lastFrame.assign(p, p + (size_t)w * h); fw = w; fh = h; };
+	vm->host.screenProp = [](int which) { return which == 0 ? 240 : 320; };
+	vm->host.pollEvent = [&](int* ev) { if (events.empty()) return false; for (int i = 0; i < 3; i++) ev[i] = events.front()[i]; events.pop_front(); return true; };
+	vm->host.rmsLoad = [&](const std::string& n, std::vector<u1>& o) { auto it = rms.find(n); if (it == rms.end()) return false; o = it->second; return true; };
+	vm->host.rmsSave = [&](const std::string& n, const std::vector<u1>& d) { rms[n] = d; };
+	vm->host.rmsDelete = [&](const std::string& n) { rms.erase(n); };
+	vm->host.rmsList = [&]() { std::vector<std::string> l; for (auto& k : rms) l.push_back(k.first); return l; };
 	if (!vm->init(32 * 1024 * 1024)) { fprintf(stderr, "init failed\n"); return 1; }
 	// make sure core classes are linked in the right order
 	for (const char* c : {"java/lang/Object", "java/lang/Class", "java/lang/String", "java/lang/Throwable", "java/lang/Thread", "java/lang/System"})
 		if (!vm->findClass(c)) { fprintf(stderr, "missing core class %s\n", c); return 1; }
 	Class* mc = vm->findClass(mainCls);
 	if (!mc) { fprintf(stderr, "main class not found\n"); return 1; }
+	const char* midlet = getenv("MIDLET");
+	if (midlet) { mc = vm->findClass("jvm/Boot"); mainCls = "jvm/Boot"; }
 	Method* mm = vm->findMethod(mc, "main", "([Ljava/lang/String;)V");
 	if (!mm) { fprintf(stderr, "no main\n"); return 1; }
 	Ref tobj = vm->allocObject(vm->cThread);
 	vm->pins.push_back(tobj);
-	u4 args[1] = {vm->allocArray(vm->arrayClassOf("[Ljava/lang/String;"), 0)};
+	u4 args[1] = {vm->allocArray(vm->arrayClassOf("[Ljava/lang/String;"), midlet ? 1 : 0)};
+	if (midlet) { vm->pins.push_back(args[0]); Ref s = vm->newString(midlet); ((u4*)vm->arrData(args[0]))[0] = s; }
 	Thread* t = vm->spawn(tobj, mm, args, 1);
 	// run <clinit> of main class first by pushing it before main
 	if (vm->classInit[mc->id] == 0) vm->initClass(*t, mc);
+	int maxMs = getenv("RUN_MS") ? atoi(getenv("RUN_MS")) : 1000000000;
+	std::string keyScript = getenv("KEYS") ? getenv("KEYS") : "";  // "ms:type:code,..."
+	size_t keyPos = 0;
+	auto feedKeys = [&]() {
+		while (keyPos < keyScript.size()) {
+			int ms = 0, ty = 0, cd = 0; size_t e = keyScript.find(',', keyPos); std::string tok = keyScript.substr(keyPos, e == std::string::npos ? e : e - keyPos);
+			if (sscanf(tok.c_str(), "%d:%d:%d", &ms, &ty, &cd) != 3 || (u4)ms > vm->now) break;
+			events.push_back({ty, cd, 0}); keyPos = e == std::string::npos ? keyScript.size() : e + 1;
+		}
+	};
 	auto runAll = [&](int from) {
 		for (int step = from; step < 100000; step++) {
+			feedKeys();
+			if ((int)vm->now >= maxMs) break;
 			vm->run(200000);
 			if (!vm->hasRunnable()) {
 				u4 w;
-				if (vm->nextWake(w)) { vm->now = w; continue; }
+				if (vm->nextWake(w)) { vm->now = std::max(w, vm->now + 1); continue; }
 				break;
 			}
 			vm->now += 10;
@@ -79,6 +107,12 @@ int main(int argc, char** argv) {
 		return h1 == h2 && o1 == o2 ? 0 : 1;
 	}
 	runAll(0);
+	if (const char* so = getenv("SCREEN_OUT")) {
+		FILE* f = fopen(so, "wb");
+		if (f && fw) { fprintf(f, "P6\n%d %d\n255\n", fw, fh); for (u4 px : lastFrame) { u1 c[3] = {(u1)(px >> 16), (u1)(px >> 8), (u1)px}; fwrite(c, 1, 3, f); } }
+		if (f) fclose(f);
+		fprintf(stderr, "frames=%u\n", vm->frames);
+	}
 	fprintf(stderr, "done: instr=%llu now=%u used=%u\n", (unsigned long long)vm->instrCount, vm->now, vm->usedBytes);
 	return 0;
 }

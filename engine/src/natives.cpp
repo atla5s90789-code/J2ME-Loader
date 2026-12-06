@@ -95,7 +95,7 @@ void registerCoreNatives(VM& vm) {
 	NAT("java/lang/Class.newInstance()Ljava/lang/Object;", {
 		Class* c = classOfMirror(vm, a[0]);
 		if (c->isInterface() || c->isArray || (c->access & ACC_ABSTRACT)) { vm.throwNew(t, "java/lang/InstantiationException", c->name.c_str()); return; }
-		if (vm.classInit[c->id] == 0) { t.retry = 1; vm.initClass(t, c); return; }
+		if (vm.classInit[c->id] == 0 && !vm.initClass(t, c)) { if (!t.exc) t.retry = 1; return; }
 		Method* init = vm.findMethod(c, "<init>", "()V");
 		if (!init || init->cls != c) { vm.throwNew(t, "java/lang/InstantiationException", c->name.c_str()); return; }
 		Ref o = vm.allocObject(c);
@@ -209,6 +209,7 @@ void registerCoreNatives(VM& vm) {
 	NAT("java/lang/Thread.interrupt()V", { Thread* x = vm.threadByObj(a[0]); if (x) x->interrupted = 1; })
 	// ---- PrintStream
 	NAT("java/io/PrintStream.log0(ILjava/lang/String;)V", { vm.log(a[0] == 2 ? 3 : 1, "[stdout] %s", vm.stringToUtf8(a[1]).c_str()); })
+	registerMidpNatives(vm);
 }
 
 }  // namespace jvm

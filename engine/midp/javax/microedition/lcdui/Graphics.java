@@ -1,0 +1,101 @@
+package javax.microedition.lcdui;
+public class Graphics {
+	public static final int HCENTER = 1, VCENTER = 2, LEFT = 4, RIGHT = 8, TOP = 16, BOTTOM = 32, BASELINE = 64;
+	public static final int SOLID = 0, DOTTED = 1;
+	final Image img; final int[] pix; final int pw, ph;
+	int color = 0xFF000000, tx, ty, ax, ay, aw, ah, stroke;
+	Font font = Font.getDefaultFont();
+	Graphics(Image i) { img = i; pix = i.pix; pw = i.w; ph = i.h; reset(); }
+	void reset() { color = 0xFF000000; tx = 0; ty = 0; ax = 0; ay = 0; aw = pw; ah = ph; font = Font.getDefaultFont(); stroke = 0; }
+	// effective clip in absolute coordinates
+	private int x0() { return ax < 0 ? 0 : ax; }
+	private int y0() { return ay < 0 ? 0 : ay; }
+	private int x1() { int v = ax + aw; return v > pw ? pw : v; }
+	private int y1() { int v = ay + ah; return v > ph ? ph : v; }
+	public void translate(int x, int y) { tx += x; ty += y; }
+	public int getTranslateX() { return tx; }
+	public int getTranslateY() { return ty; }
+	public int getColor() { return color & 0xFFFFFF; }
+	public int getRedComponent() { return (color >> 16) & 255; }
+	public int getGreenComponent() { return (color >> 8) & 255; }
+	public int getBlueComponent() { return color & 255; }
+	public int getGrayScale() { return (getRedComponent() + getGreenComponent() + getBlueComponent()) / 3; }
+	public void setColor(int rgb) { color = 0xFF000000 | rgb; }
+	public void setColor(int r, int g, int b) { color = 0xFF000000 | (r << 16) | (g << 8) | b; }
+	public void setGrayScale(int v) { setColor(v, v, v); }
+	public void setStrokeStyle(int s) { stroke = s; }
+	public int getStrokeStyle() { return stroke; }
+	public Font getFont() { return font; }
+	public void setFont(Font f) { font = f == null ? Font.getDefaultFont() : f; }
+	public int getClipX() { return ax - tx; }
+	public int getClipY() { return ay - ty; }
+	public int getClipWidth() { return aw; }
+	public int getClipHeight() { return ah; }
+	public void setClip(int x, int y, int w, int h) { ax = x + tx; ay = y + ty; aw = w < 0 ? 0 : w; ah = h < 0 ? 0 : h; }
+	public void clipRect(int x, int y, int w, int h) {
+		int nx0 = x + tx, ny0 = y + ty, nx1 = nx0 + w, ny1 = ny0 + h;
+		int cx0 = ax > nx0 ? ax : nx0, cy0 = ay > ny0 ? ay : ny0;
+		int cx1 = ax + aw < nx1 ? ax + aw : nx1, cy1 = ay + ah < ny1 ? ay + ah : ny1;
+		ax = cx0; ay = cy0; aw = cx1 > cx0 ? cx1 - cx0 : 0; ah = cy1 > cy0 ? cy1 - cy0 : 0;
+	}
+	static native void fill0(int[] p, int pw, int cx0, int cy0, int cx1, int cy1, int argb, int x, int y, int w, int h);
+	static native void line0(int[] p, int pw, int cx0, int cy0, int cx1, int cy1, int argb, int x1, int y1, int x2, int y2, int dotted);
+	static native void round0(int[] p, int pw, int cx0, int cy0, int cx1, int cy1, int argb, int x, int y, int w, int h, int aw, int ah, int fill);
+	static native void image0(int[] p, int pw, int cx0, int cy0, int cx1, int cy1, int[] s, int sw, int sx, int sy, int w, int h, int dx, int dy, int transform);
+	static native void rgb0(int[] p, int pw, int cx0, int cy0, int cx1, int cy1, int[] s, int off, int scan, int x, int y, int w, int h, int alpha);
+	static native void text0(int[] p, int pw, int cx0, int cy0, int cx1, int cy1, int argb, String s, int off, int len, int x, int y, int px, int bold);
+	public void fillRect(int x, int y, int w, int h) { if (w > 0 && h > 0) fill0(pix, pw, x0(), y0(), x1(), y1(), color, x + tx, y + ty, w, h); }
+	public void drawLine(int x1, int y1, int x2, int y2) { line0(pix, pw, x0(), y0(), x1(), y1(), color, x1 + tx, y1 + ty, x2 + tx, y2 + ty, stroke); }
+	public void drawRect(int x, int y, int w, int h) {
+		if (w < 0 || h < 0) return;
+		fillRect(x, y, w + 1, 1); if (h > 0) fillRect(x, y + h, w + 1, 1);
+		if (h > 1) { fillRect(x, y + 1, 1, h - 1); if (w > 0) fillRect(x + w, y + 1, 1, h - 1); }
+	}
+	public void fillRoundRect(int x, int y, int w, int h, int aw, int ah) { if (w > 0 && h > 0) round0(pix, pw, x0(), y0(), x1(), y1(), color, x + tx, y + ty, w, h, aw, ah, 1); }
+	public void drawRoundRect(int x, int y, int w, int h, int aw, int ah) { if (w >= 0 && h >= 0) round0(pix, pw, x0(), y0(), x1(), y1(), color, x + tx, y + ty, w, h, aw, ah, 0); }
+	public void fillArc(int x, int y, int w, int h, int sa, int aa) { fillRoundRect(x, y, w, h, w, h); }
+	public void drawArc(int x, int y, int w, int h, int sa, int aa) { drawRoundRect(x, y, w, h, w, h); }
+	public void fillTriangle(int x1, int y1, int x2, int y2, int x3, int y3) {
+		int minY = Math.min(y1, Math.min(y2, y3)), maxY = Math.max(y1, Math.max(y2, y3));
+		for (int y = minY; y <= maxY; y++) {
+			int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+			for (int e = 0; e < 3; e++) {
+				int ax_ = e == 0 ? x1 : e == 1 ? x2 : x3, ay_ = e == 0 ? y1 : e == 1 ? y2 : y3;
+				int bx = e == 0 ? x2 : e == 1 ? x3 : x1, by = e == 0 ? y2 : e == 1 ? y3 : y1;
+				if ((y < ay_ && y < by) || (y > ay_ && y > by) || ay_ == by) continue;
+				int x = ax_ + (bx - ax_) * (y - ay_) / (by - ay_);
+				if (x < lo) lo = x; if (x > hi) hi = x;
+			}
+			if (lo <= hi) fillRect(lo, y, hi - lo + 1, 1);
+		}
+	}
+	public void drawImage(Image im, int x, int y, int anchor) { drawRegion(im, 0, 0, im.w, im.h, 0, x, y, anchor); }
+	public void drawRegion(Image im, int sx, int sy, int w, int h, int tr, int x, int y, int anchor) {
+		if (im == null) throw new NullPointerException();
+		if (sx < 0 || sy < 0 || w < 0 || h < 0 || sx + w > im.w || sy + h > im.h) throw new IllegalArgumentException("Area out of Image");
+		int dw = (tr & 4) != 0 ? h : w, dh = (tr & 4) != 0 ? w : h;
+		x = alignX(x, dw, anchor); y = alignY(y, dh, anchor, 0);
+		image0(pix, pw, x0(), y0(), x1(), y1(), im.pix, im.w, sx, sy, w, h, x + tx, y + ty, tr);
+	}
+	public void drawRGB(int[] rgb, int off, int scan, int x, int y, int w, int h, boolean alpha) {
+		if (rgb == null) throw new NullPointerException();
+		rgb0(pix, pw, x0(), y0(), x1(), y1(), rgb, off, scan, x + tx, y + ty, w, h, alpha ? 1 : 0);
+	}
+	private int alignX(int x, int w, int a) { return (a & HCENTER) != 0 ? x - w / 2 : (a & RIGHT) != 0 ? x - w : x; }
+	private int alignY(int y, int h, int a, int base) {
+		if ((a & VCENTER) != 0) return y - h / 2;
+		if ((a & BOTTOM) != 0) return y - h;
+		if ((a & BASELINE) != 0) return y - base;
+		return y;
+	}
+	public void drawString(String s, int x, int y, int anchor) { drawSubstring(s, 0, s.length(), x, y, anchor); }
+	public void drawSubstring(String s, int off, int len, int x, int y, int anchor) {
+		if (off < 0 || len < 0 || off + len > s.length()) throw new StringIndexOutOfBoundsException();
+		int w = font.substringWidth(s, off, len);
+		x = alignX(x, w, anchor); y = alignY(y, font.getHeight(), anchor, font.getBaselinePosition());
+		text0(pix, pw, x0(), y0(), x1(), y1(), color, s, off, len, x + tx, y + ty, font.px, font.isBold() ? 1 : 0);
+	}
+	public void drawChar(char c, int x, int y, int anchor) { drawString(String.valueOf(c), x, y, anchor); }
+	public void drawChars(char[] d, int off, int len, int x, int y, int anchor) { drawString(new String(d, off, len), x, y, anchor); }
+	public void copyArea(int sx, int sy, int w, int h, int dx, int dy, int anchor) {}
+}

@@ -1,5 +1,6 @@
 // Headless test runner: runs <MainClass>.main() with lib classes + extra class dirs.
 #include "vm.h"
+#include "extras.h"
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -99,6 +100,22 @@ int main(int argc, char** argv) {
 			vm->now += 10;
 		}
 	};
+	if (getenv("REWIND")) {
+		Rewind rw(20, 4); std::vector<u4> hashes;
+		for (int step = 0; step < 120; step++) {
+			feedKeys(); vm->run(200000); vm->now += 10;
+			if (step % 10 == 9) { rw.push(*vm); hashes.push_back(vm->stateHash()); }
+		}
+		size_t sz = rw.size(); int bad = 0;
+		for (int back = 1; back <= 6 && rw.size() > 0; back++) {
+			if (!rw.pop(*vm, 1)) { fprintf(stderr, "pop failed\n"); bad++; break; }
+			u4 h = vm->stateHash(); u4 exp = hashes.back(); hashes.pop_back();
+			fprintf(stderr, "rewind back=%d: hash=%08x expected=%08x %s\n", back, h, exp, h == exp ? "OK" : "MISMATCH");
+			if (h != exp) bad++;
+		}
+		fprintf(stderr, "rewind entries=%zu result=%s\n", sz, bad ? "FAIL" : "PASS");
+		return bad;
+	}
 	int snapAt = getenv("SNAP_AT") ? atoi(getenv("SNAP_AT")) : -1;
 	if (snapAt >= 0) {
 		for (int step = 0; step < snapAt; step++) { vm->run(200000); vm->now += 10; }

@@ -35,7 +35,15 @@ public final class EngineHost {
 		paint.setColor(0xFFFFFFFF);
 	}
 
+	/** Called once when the game needs an API the new engine lacks (e.g. M3G 3D). */
+	public volatile java.util.function.Consumer<String> onUnsupported;
+	private boolean unsupportedSent;
+
 	public void log(int level, String msg) {
+		if (level >= 3 && !unsupportedSent && onUnsupported != null && msg.contains("javax/microedition/m3g/")) {
+			unsupportedSent = true;
+			onUnsupported.accept("3D (M3G / JSR-184)");
+		}
 		if (level >= 3) Log.e(TAG, msg);
 		else if (level == 2) Log.w(TAG, msg);
 		else Log.i(TAG, msg);

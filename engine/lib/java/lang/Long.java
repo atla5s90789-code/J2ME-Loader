@@ -2,6 +2,11 @@ package java.lang;
 public final class Long {
 	public static final long MIN_VALUE = 0x8000000000000000L, MAX_VALUE = 0x7fffffffffffffffL;
 	private final long value;
+	public byte byteValue() { return (byte) value; }
+	public short shortValue() { return (short) value; }
+	public int intValue() { return (int) value; }
+	public float floatValue() { return (float) value; }
+	public double doubleValue() { return (double) value; }
 	public Long(long v) { value = v; }
 	public long longValue() { return value; }
 	public int hashCode() { return (int) (value ^ (value >>> 32)); }

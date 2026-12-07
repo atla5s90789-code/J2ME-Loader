@@ -144,6 +144,10 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				runOnUiThread(this::finish);
 				return;
 			}
+			try {
+				speed = android.preference.PreferenceManager.getDefaultSharedPreferences(this)
+						.getFloat("engine_speed", 1f);
+			} catch (Throwable ignored) { }
 			long last = System.nanoTime();
 			long rewindAcc = 0;
 			int lastFrames = -1;
@@ -154,7 +158,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				Runnable r;
 				while ((r = tasks.poll()) != null) r.run();
 				if (!paused) {
-					int frames = NativeEngine.nFrame(handle, Math.max(1, (int) (dt * speed)), 12000);
+					int frames = NativeEngine.nFrame(handle, Math.max(1, (int) (dt * speed)), 14000);
 					rewindAcc += dt;
 					if (rewindAcc >= 500) {
 						rewindAcc = 0;
@@ -326,10 +330,23 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				.show();
 	}
 
+	private static final float[] SPEEDS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f};
+
+	private void nextSpeed() {
+		int i = 0;
+		for (int k = 0; k < SPEEDS.length; k++) if (SPEEDS[k] == speed) i = k;
+		speed = SPEEDS[(i + 1) % SPEEDS.length];
+		try {
+			android.preference.PreferenceManager.getDefaultSharedPreferences(this)
+					.edit().putFloat("engine_speed", speed).apply();
+		} catch (Throwable ignored) { }
+		toastUi("Speed " + speed + "x");
+	}
+
 	private void showMenu() {
 		paused = true;
 		String[] items = {"Save state", "Load state", "Rewind 5 s", "Rewind 15 s",
-				"Speed: " + speed + "x (tap to change)", "Live log", "Exit"};
+				"Speed: " + speed + "x (tap = next, 0.5x-4x)", "Live log", "Exit"};
 		new AlertDialog.Builder(this)
 				.setTitle(title != null ? title : "J2ME engine")
 				.setItems(items, (d, which) -> {
@@ -338,7 +355,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 						case 1: showSaveLoad(false); return;
 						case 2: rewind(10); break;
 						case 3: rewind(30); break;
-						case 4: speed = speed >= 2f ? 0.5f : speed + 0.5f; break;
+						case 4: nextSpeed(); break;
 						case 5: toggleLog(); break;
 						case 6: finish(); break;
 						default: break;

@@ -3,6 +3,9 @@ public final class Float {
 	public static final float POSITIVE_INFINITY = 1.0f / 0.0f, NEGATIVE_INFINITY = -1.0f / 0.0f, NaN = 0.0f / 0.0f;
 	public static final float MAX_VALUE = 3.4028235e+38f, MIN_VALUE = 1.4e-45f;
 	private final float value;
+	public byte byteValue() { return (byte) value; }
+	public short shortValue() { return (short) value; }
+	public long longValue() { return (long) value; }
 	public Float(float f) { value = f; }
 	public float floatValue() { return value; }
 	public double doubleValue() { return value; }

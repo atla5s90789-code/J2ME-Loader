@@ -3,6 +3,10 @@ public final class Double {
 	public static final double POSITIVE_INFINITY = 1.0 / 0.0, NEGATIVE_INFINITY = -1.0 / 0.0, NaN = 0.0 / 0.0;
 	public static final double MAX_VALUE = 1.7976931348623157e308, MIN_VALUE = 4.9e-324;
 	private final double value;
+	public byte byteValue() { return (byte) value; }
+	public short shortValue() { return (short) value; }
+	public long longValue() { return (long) value; }
+	public float floatValue() { return (float) value; }
 	public Double(double d) { value = d; }
 	public double doubleValue() { return value; }
 	public int intValue() { return (int) value; }

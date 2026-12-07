@@ -2,6 +2,10 @@ package java.lang;
 public final class Integer {
 	public static final int MIN_VALUE = 0x80000000, MAX_VALUE = 0x7fffffff;
 	private final int value;
+	public byte byteValue() { return (byte) value; }
+	public short shortValue() { return (short) value; }
+	public float floatValue() { return (float) value; }
+	public double doubleValue() { return (double) value; }
 	public Integer(int v) { value = v; }
 	public int intValue() { return value; }
 	public long longValue() { return value; }

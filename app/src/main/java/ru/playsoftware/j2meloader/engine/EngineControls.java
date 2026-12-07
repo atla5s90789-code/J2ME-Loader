@@ -93,6 +93,13 @@ public class EngineControls extends View {
 		listener = l;
 	}
 
+	private int scaleMode = 0;
+
+	public void setScaleMode(int m) {
+		scaleMode = m;
+		post(() -> layoutButtons(getWidth(), getHeight()));
+	}
+
 	public void setGameSize(int w, int h) {
 		gameW = w;
 		gameH = h;
@@ -139,6 +146,10 @@ public class EngineControls extends View {
 			}
 			sx = (w - sw) / 2f;
 			sy = 0;
+		}
+		if (scaleMode == 1) {
+			if (land) { sw = w * 0.6f; sh = h; sx = (w - sw) / 2f; sy = 0; }
+			else { sw = w; sh = h * 0.62f; sx = 0; sy = 0; }
 		}
 		synchronized (screenRect) {
 			screenRect.set(sx, sy, sx + sw, sy + sh);

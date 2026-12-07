@@ -41,5 +41,5 @@ public abstract class Canvas extends Displayable {
 		return 0;
 	}
 	public String getKeyName(int k) { return "Key" + k; }
-	void dispatchKey(int type, int code) { if (type == 0) keyPressed(code); else if (type == 1) keyReleased(code); else keyRepeated(code); }
+	protected void dispatchKey(int type, int code) { if (type == 0) keyPressed(code); else if (type == 1) keyReleased(code); else keyRepeated(code); }
 }

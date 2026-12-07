@@ -48,6 +48,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	private volatile boolean paused;
 	private volatile boolean surfaceReady;
 	private volatile float speed = 1f;
+	private volatile int budgetMs = 14;
 	private volatile long handle;
 	private Thread loop;
 	private EngineHost host;
@@ -81,6 +82,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		controls.setListener(this);
 		root.addView(controls, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		setContentView(root);
+		loadEnginePrefs();
 		host = new EngineHost(getCacheDir());
 		loop = new Thread(this::engineLoop, "J2ME-Engine");
 		loop.start();
@@ -158,7 +160,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				Runnable r;
 				while ((r = tasks.poll()) != null) r.run();
 				if (!paused) {
-					int frames = NativeEngine.nFrame(handle, Math.max(1, (int) (dt * speed)), 14000);
+					int frames = NativeEngine.nFrame(handle, Math.max(1, (int) (dt * speed)), budgetMs * 1000);
 					rewindAcc += dt;
 					if (rewindAcc >= 500) {
 						rewindAcc = 0;
@@ -177,7 +179,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 					drawFrame();
 				}
 				long spent = (System.nanoTime() - now) / 1_000_000L;
-				if (spent < 16) Thread.sleep(16 - spent);
+				if (spent < 16 && budgetMs <= 14) Thread.sleep(16 - spent);
+				else if (spent < 4) Thread.sleep(4 - spent);
 			}
 		} catch (Throwable t) {
 			Log.e(TAG, "engine loop failed", t);
@@ -343,10 +346,69 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		toastUi("Speed " + speed + "x");
 	}
 
+	private static final String[] SIZE_NAMES = {"128 x 128", "128 x 160", "176 x 208", "176 x 220", "240 x 320", "240 x 400",
+			"320 x 240", "320 x 480", "360 x 640", "480 x 800"};
+	private static final int[][] SIZES = {{128, 128}, {128, 160}, {176, 208}, {176, 220}, {240, 320}, {240, 400},
+			{320, 240}, {320, 480}, {360, 640}, {480, 800}};
+	private static final int[] BUDGETS = {8, 14, 20, 30, 45, 70};
+
+	private android.content.SharedPreferences prefs() {
+		return android.preference.PreferenceManager.getDefaultSharedPreferences(this);
+	}
+
+	private void loadEnginePrefs() {
+		try {
+			android.content.SharedPreferences p = prefs();
+			gameW = p.getInt("engine_w", 240);
+			gameH = p.getInt("engine_h", 320);
+			budgetMs = p.getInt("engine_budget", 14);
+			controls.setGameSize(gameW, gameH);
+			controls.setScaleMode(p.getInt("engine_scale", 0));
+		} catch (Throwable ignored) { }
+	}
+
+	private void showSettings() {
+		paused = true;
+		android.content.SharedPreferences p = prefs();
+		String[] scaleNames = {"Jaga rasio (fit)", "Regangkan (stretch)"};
+		int sc = p.getInt("engine_scale", 0);
+		String[] items = {"Ukuran layar game: " + gameW + " x " + gameH + " (restart)",
+				"Skala layar: " + scaleNames[sc % 2],
+				"Jatah CPU interpreter: " + budgetMs + " ms/frame"};
+		new AlertDialog.Builder(this)
+				.setTitle("Pengaturan engine")
+				.setItems(items, (d, which) -> {
+					if (which == 0) {
+						new AlertDialog.Builder(this).setTitle("Ukuran layar (game dimulai ulang)")
+								.setItems(SIZE_NAMES, (d2, i) -> {
+									prefs().edit().putInt("engine_w", SIZES[i][0]).putInt("engine_h", SIZES[i][1]).apply();
+									recreate();
+								})
+								.setOnCancelListener(d2 -> paused = false).show();
+						return;
+					}
+					if (which == 1) {
+						int n = (sc + 1) % 2;
+						prefs().edit().putInt("engine_scale", n).apply();
+						controls.setScaleMode(n);
+						toastUi(scaleNames[n]);
+					} else {
+						int k = 0;
+						for (int j = 0; j < BUDGETS.length; j++) if (BUDGETS[j] == budgetMs) k = j;
+						budgetMs = BUDGETS[(k + 1) % BUDGETS.length];
+						prefs().edit().putInt("engine_budget", budgetMs).apply();
+						toastUi("Jatah CPU " + budgetMs + " ms/frame (lebih besar = game lebih cepat, baterai lebih boros)");
+					}
+					paused = false;
+				})
+				.setOnCancelListener(d -> paused = false)
+				.show();
+	}
+
 	private void showMenu() {
 		paused = true;
 		String[] items = {"Save state", "Load state", "Rewind 5 s", "Rewind 15 s",
-				"Speed: " + speed + "x (tap = next, 0.5x-4x)", "Live log", "Exit"};
+				"Speed: " + speed + "x (tap = next, 0.5x-4x)", "Pengaturan layar & interpreter", "Live log", "Exit"};
 		new AlertDialog.Builder(this)
 				.setTitle(title != null ? title : "J2ME engine")
 				.setItems(items, (d, which) -> {
@@ -356,8 +418,9 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 						case 2: rewind(10); break;
 						case 3: rewind(30); break;
 						case 4: nextSpeed(); break;
-						case 5: toggleLog(); break;
-						case 6: finish(); break;
+						case 5: showSettings(); return;
+						case 6: toggleLog(); break;
+						case 7: finish(); break;
 						default: break;
 					}
 					paused = false;

@@ -81,7 +81,11 @@ public class LogOverlay extends FrameLayout {
 
 	/** Layout params for addContentView: top-left corner. */
 	public FrameLayout.LayoutParams initialParams() {
-		return new FrameLayout.LayoutParams(w, h, Gravity.TOP | Gravity.START);
+		FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h, Gravity.TOP | Gravity.START);
+		// keep the toolbar below the status bar so its buttons stay reachable
+		int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+		lp.topMargin = (id > 0 ? getResources().getDimensionPixelSize(id) : 0) + (int) (4 * getResources().getDisplayMetrics().density);
+		return lp;
 	}
 
 	private void setSize(int nw, int nh) {

@@ -74,6 +74,8 @@ public class LogView extends LinearLayout implements LiveLog.Listener {
 		LinearLayout btns = new LinearLayout(context);
 		btnRow = btns;
 		btns.setOrientation(HORIZONTAL);
+		gameBtn = button("Game", v -> toggleGame());
+		btns.addView(gameBtn);
 		btns.addView(levelBtn);
 		btns.addView(pauseBtn);
 		btns.addView(button("Clear", v -> clear()));
@@ -174,7 +176,25 @@ public class LogView extends LinearLayout implements LiveLog.Listener {
 		super.onDetachedFromWindow();
 	}
 
+	private static final String[] GAME_TAGS = {"J2ME", "JvmEngine", "FATAL", "LAST_CRASH", "EngineActivity",
+			"AndroidRuntime", "System.err", "SaveState", "LiveLog", "javax.microedition", "ru.playsoftware", "MicroLoader",
+			"AppClassLoader", "ACRA"};
+	private boolean gameOnly = true;
+	private Button gameBtn;
+
+	private static boolean isGameTag(String tag) {
+		for (String g : GAME_TAGS) if (tag.startsWith(g)) return true;
+		return false;
+	}
+
+	private void toggleGame() {
+		gameOnly = !gameOnly;
+		gameBtn.setText(gameOnly ? "Game" : "All");
+		rebuild();
+	}
+
 	private boolean accept(LiveLog.Line l) {
+		if (gameOnly && !l.tag.isEmpty() && !isGameTag(l.tag)) return false;
 		if (LEVELS.indexOf(l.level == 'A' ? 'F' : l.level) < minLevel) return false;
 		if (!query.isEmpty()) {
 			return l.text.toLowerCase(Locale.ROOT).contains(query)

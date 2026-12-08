@@ -100,6 +100,7 @@ public class Loader {
 		void node(Node n) throws IOException {
 			base(n); xform(n);
 			n.render = bool(); n.pick = bool(); n.alpha = u8() / 255f; n.scope = i32();
+			if (bool()) { n.zT = u8(); n.yT = u8(); i32(); i32(); }   // alignment: targets + reference indices (references ignored)
 		}
 		Object3D object(int type, int end) throws IOException {
 			switch (type) {

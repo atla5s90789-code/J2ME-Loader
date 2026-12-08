@@ -4,7 +4,11 @@ public class Camera extends Node {
 	int type = GENERIC; float fovy, aspect, near, far; final Transform proj = new Transform();
 	public Camera() {}
 	public void setParallel(float height, float aspect, float near, float far) {
-		if (height <= 0 || aspect <= 0 || near >= far && false) throw new IllegalArgumentException();
+		if (height <= 0 || aspect <= 0) throw new IllegalArgumentException();
+		parallelRaw(height, aspect, near, far);
+	}
+	void parallelRaw(float height, float aspect, float near, float far) {
+		if (height == 0f) height = 1f; if (aspect == 0f) aspect = 1f; if (far == near) far = near + 1f;
 		type = PARALLEL; fovy = height; this.aspect = aspect; this.near = near; this.far = far;
 		float w = height * aspect, h = height;
 		proj.setIdentity();
@@ -12,6 +16,10 @@ public class Camera extends Node {
 	}
 	public void setPerspective(float fovy, float aspect, float near, float far) {
 		if (fovy <= 0 || fovy >= 180 || aspect <= 0 || near <= 0 || far <= 0) throw new IllegalArgumentException();
+		perspectiveRaw(fovy, aspect, near, far);
+	}
+	void perspectiveRaw(float fovy, float aspect, float near, float far) {
+		if (fovy <= 0f || fovy >= 180f) fovy = 60f; if (aspect <= 0f) aspect = 1f; if (near <= 0f) near = 0.01f; if (far <= near) far = near + 1f;
 		type = PERSPECTIVE; this.fovy = fovy; this.aspect = aspect; this.near = near; this.far = far;
 		float t = (float) Math.tan(Math.toRadians(fovy) * 0.5);
 		proj.setIdentity();

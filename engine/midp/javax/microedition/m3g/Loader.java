@@ -122,7 +122,7 @@ public class Loader {
 					Camera c = new Camera(); node(c);
 					int pt = u8();
 					if (pt == Camera.GENERIC) { float[] m = new float[16]; for (int i = 0; i < 16; i++) m[i] = f(); Transform t = new Transform(); t.set(m); c.setGeneric(t); }
-					else { float a = f(), b = f(), n = f(), fr = f(); if (pt == Camera.PERSPECTIVE) c.setPerspective(a, b, n, fr); else c.setParallel(a, b, n, fr); }
+					else { float a = f(), b = f(), n = f(), fr = f(); if (pt == Camera.PERSPECTIVE) c.perspectiveRaw(a, b, n, fr); else c.parallelRaw(a, b, n, fr); }
 					return c;
 				}
 				case 6: {

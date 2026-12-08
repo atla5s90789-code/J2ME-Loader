@@ -107,7 +107,12 @@ public class Loader {
 				}
 				case 3: {
 					Appearance a = new Appearance(); base(a);
-					a.layer = u8(); a.comp = (CompositingMode) ref(); a.fog = (Fog) ref(); a.poly = (PolygonMode) ref(); a.mat = (Material) ref();
+					a.layer = u8();
+					for (int k = 0; k < 4; k++) {   // fog / compositing / polygon / material: assign by type so field order cannot matter
+						Object3D r = ref();
+						if (r instanceof Fog) a.fog = (Fog) r; else if (r instanceof CompositingMode) a.comp = (CompositingMode) r;
+						else if (r instanceof PolygonMode) a.poly = (PolygonMode) r; else if (r instanceof Material) a.mat = (Material) r;
+					}
 					int n = i32(); for (int i = 0; i < n; i++) { Texture2D t = (Texture2D) ref(); if (i < 8) a.tex[i] = t; }
 					return a;
 				}
@@ -226,8 +231,9 @@ public class Loader {
 				case 21: {
 					VertexBuffer vb = new VertexBuffer(); base(vb);
 					vb.defColor = rgba();
+					VertexArray pos = (VertexArray) ref();
 					float b0 = f(), b1 = f(), b2 = f(), sc = f();
-					VertexArray pos = (VertexArray) ref(), nor = (VertexArray) ref(), col = (VertexArray) ref();
+					VertexArray nor = (VertexArray) ref(), col = (VertexArray) ref();
 					vb.pos = pos; vb.pScale = sc; vb.pBias[0] = b0; vb.pBias[1] = b1; vb.pBias[2] = b2; vb.nor = nor; vb.col = col;
 					int nt = i32();
 					for (int i = 0; i < nt; i++) {

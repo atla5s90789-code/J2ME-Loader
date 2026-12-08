@@ -58,7 +58,14 @@ public class Loader {
 				sub.p = start;
 				while (sub.p < end) {
 					int type = sub.u8(), len = sub.i32(), next = sub.p + len;
-					Object3D o = sub.object(type, next);
+					Object3D o;
+					int bodyStart = sub.p;
+					try { o = sub.object(type, next); }
+					catch (IOException ex) {
+						StringBuffer hx = new StringBuffer();
+						for (int q = bodyStart; q < next && q < bodyStart + 64; q++) { int v = sub.d[q] & 255; hx.append(Integer.toHexString(v | 256).substring(1)).append(' '); }
+						throw new IOException(ex.getMessage() + " [type " + type + " index " + (sub.objs.size() + 1) + " len " + len + " at +" + (sub.p - bodyStart) + ": " + hx + "]");
+					}
 					sub.objs.addElement(o); sub.refd.addElement(Boolean.FALSE);
 					sub.p = next;
 				}

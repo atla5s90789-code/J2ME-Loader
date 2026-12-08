@@ -84,20 +84,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		setContentView(root);
 		loadEnginePrefs();
 		host = new EngineHost(getCacheDir());
-		host.onUnsupported = what -> runOnUiThread(() -> {
-			paused = true;
-			new AlertDialog.Builder(this)
-					.setTitle("Game butuh " + what)
-					.setMessage("Fitur ini belum didukung engine baru, jadi game tidak bisa jalan di sini. "
-							+ "Buka game ini dengan engine lama (mendukung 3D, tapi tanpa save state/rewind)?")
-					.setPositiveButton("Buka engine lama", (dlg, w) -> {
-						ru.playsoftware.j2meloader.config.Config.startApp(this, title, appPath, false);
-						finish();
-					})
-					.setNegativeButton("Tetap di sini", (dlg, w) -> paused = false)
-					.setOnCancelListener(dlg -> paused = false)
-					.show();
-		});
+
 		loop = new Thread(this::engineLoop, "J2ME-Engine");
 		loop.start();
 	}

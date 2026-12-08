@@ -16,6 +16,7 @@ public class Texture2D extends Transformable {
 	public int getBlending() { return blend; }
 	public void setBlendColor(int rgb) { blendColor = rgb & 0xFFFFFF; }
 	public int getBlendColor() { return blendColor; }
+	void collectRefs(java.util.Vector out) { super.collectRefs(out); add(out, image); }
 	public Object3D duplicate() { Texture2D t = new Texture2D(image); t.copyTransformable(this); t.blend = blend; t.blendColor = blendColor; t.wrapS = wrapS; t.wrapT = wrapT; t.levelF = levelF; t.imageF = imageF; return t; }
 	void setProperty(int p, float[] v, float w) { if (p == AnimationTrack.COLOR) blendColor = Light.rgb(v); else super.setProperty(p, v, w); }
 	boolean supports(int p) { return p == AnimationTrack.COLOR || super.supports(p); }

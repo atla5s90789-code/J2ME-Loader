@@ -38,13 +38,22 @@ public abstract class Object3D {
 	void setProperty(int prop, float[] v, float weight) {}
 	boolean supports(int prop) { return false; }
 	Object3D find0(int id, int[] guard) { return userID == id ? this : null; }
-	public final Object3D find(int id) { return find0(id, null); }
+	public final Object3D find(int id) {
+		Vector seen = new Vector(); seen.addElement(this);
+		for (int i = 0; i < seen.size(); i++) {
+			Object3D o = (Object3D) seen.elementAt(i);
+			if (o.userID == id) return o;
+			o.collectRefs(seen);
+		}
+		return null;
+	}
 	void refs(Vector out) { if (!out.contains(this)) out.addElement(this); }
 	public final int getReferences(Object3D[] refs) {
 		Vector v = new Vector(); collectRefs(v);
 		if (refs != null) { if (refs.length < v.size()) throw new IllegalArgumentException(); for (int i = 0; i < v.size(); i++) refs[i] = (Object3D) v.elementAt(i); }
 		return v.size();
 	}
+	static void add(Vector out, Object3D o) { if (o != null && !out.contains(o)) out.addElement(o); }
 	void collectRefs(Vector out) { if (tracks != null) for (int i = 0; i < tracks.size(); i++) { Object3D o = (Object3D) tracks.elementAt(i); if (!out.contains(o)) out.addElement(o); } }
 	public Object3D duplicate() { throw new UnsupportedOperationException(); }
 	void copyBase(Object3D src) { userID = src.userID; userObject = src.userObject; if (src.tracks != null) tracks = (Vector) src.tracks.clone(); }

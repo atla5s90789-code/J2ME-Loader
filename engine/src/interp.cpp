@@ -365,11 +365,11 @@ bool VM::execute(Thread& t, u4 budget) {
 			bool w = e->rfield->isWide;
 			if (op == 0xb4) {
 				Ref o = POP();
-				if (!o) { pc = opPc; THROWN("java/lang/NullPointerException", nullptr); }
+				if (!o) { std::string d = "getfield " + describeRef(cls, RD2(opPc + 1)); pc = opPc; THROWN("java/lang/NullPointerException", d.c_str()); }
 				u4* p = fieldPtr(o, e->rfield->slot); PUSH(p[0]); if (w) PUSH(p[1]);
 			} else {
 				u4 v1 = 0, v0; if (w) { v1 = POP(); } v0 = POP(); Ref o = POP();
-				if (!o) THROWN("java/lang/NullPointerException", nullptr);
+				if (!o) { std::string d = "putfield " + describeRef(cls, RD2(opPc + 1)); THROWN("java/lang/NullPointerException", d.c_str()); }
 				u4* p = fieldPtr(o, e->rfield->slot); p[0] = v0; if (w) p[1] = v1;
 			}
 			break;
@@ -387,7 +387,7 @@ bool VM::execute(Thread& t, u4 budget) {
 				pc = opPc + 3;
 			} else {
 				Ref recv = t.stack[argBase];
-				if (!recv) THROWN("java/lang/NullPointerException", nullptr);
+				if (!recv) { std::string d = "invoke " + describeRef(cls, RD2(pc)); THROWN("java/lang/NullPointerException", d.c_str()); }
 				if (op == 0xb6 || op == 0xb9) {
 					Class* rc = classes[hdr(recv)->cls];
 					if (e->icClass == rc->id) callee = e->icMeth;

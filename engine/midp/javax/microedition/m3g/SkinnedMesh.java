@@ -58,5 +58,6 @@ public class SkinnedMesh extends Mesh {
 		}
 		return out;
 	}
+	void collectRefs(java.util.Vector out) { super.collectRefs(out); add(out, skeleton); for (int i = 0; i < bones.size(); i++) add(out, (Object3D) bones.elementAt(i)); }
 	public Object3D duplicate() { Group g = (Group) skeleton.duplicate(); SkinnedMesh s = new SkinnedMesh(vb, ibs, aps, g); s.copyNode(this); return s; }
 }

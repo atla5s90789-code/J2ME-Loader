@@ -27,5 +27,6 @@ public class MorphingMesh extends Mesh {
 	}
 	void setProperty(int p, float[] v, float w) { if (p == AnimationTrack.MORPH_WEIGHTS) { for (int i = 0; i < weights.length && i < v.length; i++) weights[i] = v[i]; } else super.setProperty(p, v, w); }
 	boolean supports(int p) { return p == AnimationTrack.MORPH_WEIGHTS || super.supports(p); }
+	void collectRefs(java.util.Vector out) { super.collectRefs(out); for (int i = 0; i < targets.length; i++) add(out, targets[i]); }
 	public Object3D duplicate() { MorphingMesh m = new MorphingMesh(vb, targets, ibs, aps); m.copyNode(this); System.arraycopy(weights, 0, m.weights, 0, weights.length); return m; }
 }

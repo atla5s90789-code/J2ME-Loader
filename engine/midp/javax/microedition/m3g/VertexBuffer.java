@@ -24,6 +24,7 @@ public class VertexBuffer extends Object3D {
 	public int getVertexCount() { return count < 0 ? 0 : count; }
 	public void setDefaultColor(int argb) { defColor = argb; }
 	public int getDefaultColor() { return defColor; }
+	void collectRefs(java.util.Vector out) { super.collectRefs(out); add(out, pos); add(out, nor); add(out, col); for (int i = 0; i < 8; i++) add(out, tex[i]); }
 	public Object3D duplicate() {
 		VertexBuffer v = new VertexBuffer(); v.copyBase(this); v.pos = pos; v.nor = nor; v.col = col; v.pScale = pScale; v.pBias = (float[]) pBias.clone(); v.defColor = defColor;
 		for (int i = 0; i < 8; i++) { v.tex[i] = tex[i]; v.tScale[i] = tScale[i]; v.tBias[i] = (float[]) tBias[i].clone(); }

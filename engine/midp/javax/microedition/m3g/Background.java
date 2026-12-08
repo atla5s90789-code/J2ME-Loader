@@ -19,6 +19,7 @@ public class Background extends Object3D {
 	public int getCropY() { return cy; }
 	public int getCropWidth() { return cw; }
 	public int getCropHeight() { return ch; }
+	void collectRefs(java.util.Vector out) { super.collectRefs(out); add(out, image); }
 	void setProperty(int p, float[] v, float w) { if (p == AnimationTrack.COLOR) color = 0xFF000000 | Light.rgb(v); }
 	boolean supports(int p) { return p == AnimationTrack.COLOR; }
 }

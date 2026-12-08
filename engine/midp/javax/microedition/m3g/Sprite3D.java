@@ -16,5 +16,6 @@ public class Sprite3D extends Node {
 	public int getCropWidth() { return cw; }
 	public int getCropHeight() { return ch; }
 	int animateRefs(int time) { return app.animate(time); }
+	void collectRefs(java.util.Vector out) { super.collectRefs(out); add(out, image); add(out, app); }
 	public Object3D duplicate() { Sprite3D s = new Sprite3D(scaled, image, app); s.copyNode(this); s.cx = cx; s.cy = cy; s.cw = cw; s.ch = ch; return s; }
 }

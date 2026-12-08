@@ -23,5 +23,6 @@ public class Appearance extends Object3D {
 		for (int i = 0; i < 8; i++) if (tex[i] != null && (c = tex[i].animate(time)) < v) v = c;
 		return v;
 	}
+	void collectRefs(java.util.Vector out) { super.collectRefs(out); add(out, comp); add(out, fog); add(out, poly); add(out, mat); for (int i = 0; i < 8; i++) add(out, tex[i]); }
 	public Object3D duplicate() { Appearance a = new Appearance(); a.copyBase(this); a.layer = layer; a.comp = comp; a.fog = fog; a.poly = poly; a.mat = mat; for (int i = 0; i < 8; i++) a.tex[i] = tex[i]; return a; }
 }

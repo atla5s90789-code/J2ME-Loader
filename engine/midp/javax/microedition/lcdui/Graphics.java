@@ -6,6 +6,9 @@ public class Graphics {
 	int color = 0xFF000000, tx, ty, ax, ay, aw, ah, stroke;
 	Font font = Font.getDefaultFont();
 	Graphics(Image i) { img = i; pix = i.pix; pw = i.w; ph = i.h; reset(); }
+	public int _argb() { return color; }
+	public void _setArgb(int c) { color = c; }
+	public Image _img() { return img; }
 	public int[] _pix() { return pix; }
 	public int _pw() { return pw; }
 	public int _ph() { return ph; }

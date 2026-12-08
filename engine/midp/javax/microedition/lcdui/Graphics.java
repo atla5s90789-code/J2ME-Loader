@@ -6,6 +6,12 @@ public class Graphics {
 	int color = 0xFF000000, tx, ty, ax, ay, aw, ah, stroke;
 	Font font = Font.getDefaultFont();
 	Graphics(Image i) { img = i; pix = i.pix; pw = i.w; ph = i.h; reset(); }
+	public int[] _pix() { return pix; }
+	public int _pw() { return pw; }
+	public int _ph() { return ph; }
+	public int _tx() { return tx; }
+	public int _ty() { return ty; }
+	public int[] _clip() { return new int[] {x0(), y0(), x1(), y1()}; }
 	void reset() { color = 0xFF000000; tx = 0; ty = 0; ax = 0; ay = 0; aw = pw; ah = ph; font = Font.getDefaultFont(); stroke = 0; }
 	// effective clip in absolute coordinates
 	private int x0() { return ax < 0 ? 0 : ax; }

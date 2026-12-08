@@ -10,6 +10,7 @@ LOCAL_SRC_FILES := engine_jni.cpp \
 	../../../../../engine/src/sched.cpp \
 	../../../../../engine/src/natives.cpp \
 	../../../../../engine/src/midp.cpp \
+	../../../../../engine/src/m3g.cpp \
 	../../../../../engine/src/png.cpp \
 	../../../../../engine/src/snapshot.cpp \
 	../../../../../engine/src/extras.cpp

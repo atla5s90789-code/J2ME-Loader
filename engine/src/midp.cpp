@@ -123,7 +123,9 @@ static Clip clipOf(u4* a, int i, int pw, int ph, VM& vm, Ref pix) {
 	return Clip{(i4)a[i], (i4)a[i + 1], (i4)a[i + 2], (i4)a[i + 3]};
 }
 
+void registerM3gNatives(VM& vm);
 void registerMidpNatives(VM& vm) {
+	registerM3gNatives(vm);
 	NAT("javax/microedition/lcdui/Graphics.fill0([IIIIIIIIIII)V", {
 		fillRect(arr(vm, a[0]), I(1), clipOf(a, 2, 0, 0, vm, 0), a[6], I(7), I(8), I(9), I(10)); })
 	NAT("javax/microedition/lcdui/Graphics.line0([IIIIIIIIIIII)V", {

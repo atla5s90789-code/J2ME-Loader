@@ -126,16 +126,7 @@ static Clip clipOf(u4* a, int i, int pw, int ph, VM& vm, Ref pix) {
 void registerM3gNatives(VM& vm);
 void registerMidpNatives(VM& vm) {
 	registerM3gNatives(vm);
-	NAT("java/lang/Throwable.fill0()Ljava/lang/String;", {
-		std::string out; int n = 0; bool lead = true;
-		for (int i = (int)t.nframes - 1; i >= 0 && n < 8; i--) {
-			u4 mid = t.frames[i].method; if (mid >= vm.methodsById.size() || !vm.methodsById[mid]) continue;
-			Method* m = vm.methodsById[mid];
-			if (lead && m->name == "<init>") continue;
-			lead = false; n++;
-			out += "  at " + (m->cls ? m->cls->name : std::string("?")) + "." + m->name + "\n";
-		}
-		a[0] = vm.newString(out); })
+	NAT("java/lang/Throwable.fill0()Ljava/lang/String;", { a[0] = vm.newString(vm.traceOf(t, true)); })
 	NAT("javax/microedition/lcdui/Graphics.fill0([IIIIIIIIIII)V", {
 		fillRect(arr(vm, a[0]), I(1), clipOf(a, 2, 0, 0, vm, 0), a[6], I(7), I(8), I(9), I(10)); })
 	NAT("javax/microedition/lcdui/Graphics.line0([IIIIIIIIIIII)V", {

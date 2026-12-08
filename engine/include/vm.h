@@ -218,7 +218,7 @@ struct VM {
 
 	// well-known classes / slots
 	Class *cObject = nullptr, *cString = nullptr, *cClass = nullptr, *cThread = nullptr, *cThrowable = nullptr;
-	u4 strValueSlot = 0, strCountSlot = 1, thrMsgSlot = 0, thrTidSlot = 0, thrTargetSlot = 1, clsIdSlot = 0;
+	u4 strValueSlot = 0, strCountSlot = 1, thrMsgSlot = 0, thrTraceSlot = 0, thrTidSlot = 0, thrTargetSlot = 1, clsIdSlot = 0;
 
 	bool oomFlag = false;
 	bool yieldNow = false;
@@ -266,6 +266,7 @@ struct VM {
 
 	// exceptions
 	void throwNew(Thread& t, const char* cls, const char* msg = nullptr);
+	std::string traceOf(Thread& t, bool skipInit);
 
 	// threads / scheduling
 	Thread* spawn(Ref threadObj, Method* m, const u4* args, int nargs);

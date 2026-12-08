@@ -177,7 +177,7 @@ void VM::linkClass(Class* c) {
 	}
 	auto slotOf = [&](const char* n) { for (Field& f : c->fields) if (f.name == n) return f.slot; return 0u; };
 	if (c->name == "java/lang/String") { strValueSlot = slotOf("value"); strCountSlot = slotOf("count"); }
-	else if (c->name == "java/lang/Throwable") thrMsgSlot = slotOf("message");
+	else if (c->name == "java/lang/Throwable") { thrMsgSlot = slotOf("message"); thrTraceSlot = slotOf("trace"); }
 	else if (c->name == "java/lang/Class") clsIdSlot = slotOf("id");
 	else if (c->name == "java/lang/Thread") thrTargetSlot = slotOf("target");
 	if (c->name == "java/lang/Object") cObject = c;

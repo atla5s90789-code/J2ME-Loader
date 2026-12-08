@@ -209,6 +209,18 @@ Ref VM::mirrorOf(Class* c) {
 	return m;
 }
 
+std::string VM::traceOf(Thread& t, bool skipInit) {
+	std::string out; int n = 0; bool lead = skipInit;
+	for (int i = (int)t.nframes - 1; i >= 0 && n < 8; i--) {
+		u4 mid = t.frames[i].method; if (mid >= methodsById.size() || !methodsById[mid]) continue;
+		Method* m = methodsById[mid];
+		if (lead && m->name == "<init>") continue;
+		lead = false; n++;
+		out += "  at " + (m->cls ? m->cls->name : std::string("?")) + "." + m->name + " (pc " + std::to_string(t.frames[i].pc) + ")\n";
+	}
+	return out;
+}
+
 void VM::throwNew(Thread& t, const char* cls, const char* msg) {
 	Class* c = findClass(cls);
 	if (!c) c = cThrowable;
@@ -219,6 +231,12 @@ void VM::throwNew(Thread& t, const char* cls, const char* msg) {
 		Ref s = newString(msg);
 		pins.pop_back();
 		*fieldPtr(e, thrMsgSlot) = s;
+	}
+	if (e && t.nframes) {
+		pins.push_back(e);
+		Ref ts = newString(traceOf(t, false));
+		pins.pop_back();
+		*fieldPtr(e, thrTraceSlot) = ts;
 	}
 	t.exc = e;
 }

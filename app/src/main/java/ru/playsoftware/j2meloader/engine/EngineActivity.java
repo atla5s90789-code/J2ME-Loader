@@ -147,10 +147,6 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				runOnUiThread(this::finish);
 				return;
 			}
-			try {
-				speed = android.preference.PreferenceManager.getDefaultSharedPreferences(this)
-						.getFloat("engine_speed", 1f);
-			} catch (Throwable ignored) { }
 			long last = System.nanoTime();
 			long rewindAcc = 0;
 			int lastFrames = -1;
@@ -334,83 +330,36 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				.show();
 	}
 
-	private static final float[] SPEEDS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f};
+	private EngineSettings settings;
 
 	private void nextSpeed() {
-		int i = 0;
-		for (int k = 0; k < SPEEDS.length; k++) if (SPEEDS[k] == speed) i = k;
-		speed = SPEEDS[(i + 1) % SPEEDS.length];
-		try {
-			android.preference.PreferenceManager.getDefaultSharedPreferences(this)
-					.edit().putFloat("engine_speed", speed).apply();
-		} catch (Throwable ignored) { }
+		int i = 2;
+		for (int k = 0; k < EngineSettings.SPEEDS.length; k++) if (EngineSettings.SPEEDS[k] == speed) i = k;
+		speed = EngineSettings.SPEEDS[(i + 1) % EngineSettings.SPEEDS.length];
+		settings.speed = speed; settings.save();
 		toastUi("Speed " + speed + "x");
 	}
 
-	private static final String[] SIZE_NAMES = {"128 x 128", "128 x 160", "176 x 208", "176 x 220", "240 x 320", "240 x 400",
-			"320 x 240", "320 x 480", "360 x 640", "480 x 800"};
-	private static final int[][] SIZES = {{128, 128}, {128, 160}, {176, 208}, {176, 220}, {240, 320}, {240, 400},
-			{320, 240}, {320, 480}, {360, 640}, {480, 800}};
-	private static final int[] BUDGETS = {8, 14, 20, 30, 45, 70};
-
-	private android.content.SharedPreferences prefs() {
-		return android.preference.PreferenceManager.getDefaultSharedPreferences(this);
+	private void applySettings(EngineSettings s) {
+		speed = s.speed; budgetMs = s.budget;
+		NativeEngine.nSetRender3d(s.render3d);
+		controls.setScaleMode(s.scale);
 	}
 
 	private void loadEnginePrefs() {
-		try {
-			android.content.SharedPreferences p = prefs();
-			gameW = p.getInt("engine_w", 240);
-			gameH = p.getInt("engine_h", 320);
-			budgetMs = p.getInt("engine_budget", 14);
-			NativeEngine.nSetRender3d(p.getInt("engine_3d", 1));
-			controls.setGameSize(gameW, gameH);
-			controls.setScaleMode(p.getInt("engine_scale", 0));
-		} catch (Throwable ignored) { }
+		settings = new EngineSettings(this, appPath);
+		gameW = settings.w; gameH = settings.h;
+		controls.setGameSize(gameW, gameH);
+		applySettings(settings);
 	}
 
 	private void showSettings() {
 		paused = true;
-		android.content.SharedPreferences p = prefs();
-		String[] scaleNames = {"Jaga rasio (fit)", "Regangkan (stretch)"};
-		int sc = p.getInt("engine_scale", 0);
-		String[] items = {"Ukuran layar game: " + gameW + " x " + gameH + " (restart)",
-				"Skala layar: " + scaleNames[sc % 2],
-				"Jatah CPU interpreter: " + budgetMs + " ms/frame",
-				"Resolusi 3D: " + (p.getInt("engine_3d", 1) == 1 ? "100% (tajam)" : p.getInt("engine_3d", 1) == 2 ? "50% (ringan)" : "33% (paling ringan)")};
-		new AlertDialog.Builder(this)
-				.setTitle("Pengaturan engine")
-				.setItems(items, (d, which) -> {
-					if (which == 0) {
-						new AlertDialog.Builder(this).setTitle("Ukuran layar (game dimulai ulang)")
-								.setItems(SIZE_NAMES, (d2, i) -> {
-									prefs().edit().putInt("engine_w", SIZES[i][0]).putInt("engine_h", SIZES[i][1]).apply();
-									recreate();
-								})
-								.setOnCancelListener(d2 -> paused = false).show();
-						return;
-					}
-					if (which == 1) {
-						int n = (sc + 1) % 2;
-						prefs().edit().putInt("engine_scale", n).apply();
-						controls.setScaleMode(n);
-						toastUi(scaleNames[n]);
-					} else if (which == 3) {
-						int n = p.getInt("engine_3d", 1) % 3 + 1;
-						prefs().edit().putInt("engine_3d", n).apply();
-						NativeEngine.nSetRender3d(n);
-						toastUi(n == 1 ? "Resolusi 3D 100%" : n == 2 ? "Resolusi 3D 50% (lebih ringan)" : "Resolusi 3D 33% (paling ringan)");
-					} else {
-						int k = 0;
-						for (int j = 0; j < BUDGETS.length; j++) if (BUDGETS[j] == budgetMs) k = j;
-						budgetMs = BUDGETS[(k + 1) % BUDGETS.length];
-						prefs().edit().putInt("engine_budget", budgetMs).apply();
-						toastUi("Jatah CPU " + budgetMs + " ms/frame (lebih besar = game lebih cepat, baterai lebih boros)");
-					}
-					paused = false;
-				})
-				.setOnCancelListener(d -> paused = false)
-				.show();
+		EngineSettings.show(this, appPath, title, false, (s, sizeChanged) -> {
+			settings = s;
+			applySettings(s);
+			if (sizeChanged) recreate(); else paused = false;
+		}, () -> paused = false);
 	}
 
 	private void showMenu() {

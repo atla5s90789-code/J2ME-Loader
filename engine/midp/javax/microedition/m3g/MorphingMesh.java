@@ -17,12 +17,8 @@ public class MorphingMesh extends Mesh {
 		float[] base = Graphics3D.decodePositions(vb); float sum = 0;
 		for (int i = 0; i < weights.length; i++) sum += weights[i];
 		float[] out = new float[base.length];
-		for (int i = 0; i < out.length; i++) out[i] = base[i] * (1f - sum);
-		for (int k = 0; k < targets.length; k++) {
-			if (weights[k] == 0f) continue;
-			float[] tg = Graphics3D.decodePositions(targets[k]);
-			for (int i = 0; i < out.length && i < tg.length; i++) out[i] += tg[i] * weights[k];
-		}
+		Graphics3D.axpy0(out, base, 1f - sum);
+		for (int k = 0; k < targets.length; k++) if (weights[k] != 0f) Graphics3D.axpy0(out, Graphics3D.decodePositions(targets[k]), weights[k]);
 		return out;
 	}
 	void setProperty(int p, float[] v, float w) { if (p == AnimationTrack.MORPH_WEIGHTS) { for (int i = 0; i < weights.length && i < v.length; i++) weights[i] = v[i]; } else super.setProperty(p, v, w); }

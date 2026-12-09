@@ -33,31 +33,22 @@ public class SkinnedMesh extends Mesh {
 		return n;
 	}
 	int animateRefs(int time) { int v = super.animateRefs(time), c = skeleton.animate(time); return c < v ? c : v; }
+	float[] outBuf;
 	float[] deformed() {
-		int n = vb.getVertexCount();
-		float[] rest = Graphics3D.decodePositions(vb), out = new float[n * 3], ws = new float[n];
-		float[] cur = new float[16], m = new float[16];
-		Transform t = new Transform();
-		for (int e = 0; e < bones.size(); e++) {
+		float[] rest = Graphics3D.decodePositions(vb);
+		if (outBuf == null || outBuf.length != rest.length) outBuf = new float[rest.length];
+		int ne = bones.size();
+		float[] mats = new float[ne * 12]; int[] rg = new int[ne * 3];
+		Transform t = new Transform(); float[] m = new float[16];
+		for (int e = 0; e < ne; e++) {
 			Node b = (Node) bones.elementAt(e);
-			if (!b.getTransformTo(this, t)) continue;
-			Transform.mul(t.m, (float[]) binds.elementAt(e), m);
 			int[] r = (int[]) ranges.elementAt(e);
-			float w = r[0];
-			for (int v = r[1]; v < r[1] + r[2]; v++) {
-				float x = rest[v * 3], y = rest[v * 3 + 1], z = rest[v * 3 + 2];
-				out[v * 3] += w * (m[0] * x + m[1] * y + m[2] * z + m[3]);
-				out[v * 3 + 1] += w * (m[4] * x + m[5] * y + m[6] * z + m[7]);
-				out[v * 3 + 2] += w * (m[8] * x + m[9] * y + m[10] * z + m[11]);
-				ws[v] += w;
-			}
+			rg[e * 3] = b.getTransformTo(this, t) ? r[0] : 0; rg[e * 3 + 1] = r[1]; rg[e * 3 + 2] = r[2];
+			Transform.mul(t.m, (float[]) binds.elementAt(e), m);
+			System.arraycopy(m, 0, mats, e * 12, 12);
 		}
-		for (int v = 0; v < n; v++) {
-			if (ws[v] > 0f) { out[v * 3] /= ws[v]; out[v * 3 + 1] /= ws[v]; out[v * 3 + 2] /= ws[v]; }
-			else { out[v * 3] = rest[v * 3]; out[v * 3 + 1] = rest[v * 3 + 1]; out[v * 3 + 2] = rest[v * 3 + 2]; }
-		}
-		return out;
+		Graphics3D.skin0(rest, outBuf, mats, rg);
+		return outBuf;
 	}
-	void collectRefs(java.util.Vector out) { super.collectRefs(out); add(out, skeleton); for (int i = 0; i < bones.size(); i++) add(out, (Object3D) bones.elementAt(i)); }
 	public Object3D duplicate() { Group g = (Group) skeleton.duplicate(); SkinnedMesh s = new SkinnedMesh(vb, ibs, aps, g); s.copyNode(this); return s; }
 }

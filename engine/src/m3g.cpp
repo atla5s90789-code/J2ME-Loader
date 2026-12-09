@@ -53,6 +53,8 @@ void sampleTex(const Ctx& c, float s, float t, float* o) {
 	for (int i = 0; i < 4; i++) o[i] /= 255.f;
 }
 
+struct Plane { float ax, ay, c; };
+
 void raster(const Ctx& c, const Vtx& A, const Vtx& B, const Vtx& C, bool flat) {
 	float iw[3] = {1.f / A.w, 1.f / B.w, 1.f / C.w};
 	const Vtx* v[3] = {&A, &B, &C};
@@ -71,33 +73,51 @@ void raster(const Ctx& c, const Vtx& A, const Vtx& B, const Vtx& C, bool flat) {
 	int miny = std::max(c.cy0, (int)std::floor(std::min(sy[0], std::min(sy[1], sy[2])))), maxy = std::min(c.cy1 - 1, (int)std::ceil(std::max(sy[0], std::max(sy[1], sy[2]))));
 	if (minx > maxx || miny > maxy) return;
 	float inv = 1.f / area;
-	// edge function coefficients: w0 for edge (1,2), w1 for (2,0), w2 for (0,1)
-	float a0 = sy[1] - sy[2], b0 = sx[2] - sx[1], c0 = sx[1] * sy[2] - sx[2] * sy[1];
-	float a1 = sy[2] - sy[0], b1 = sx[0] - sx[2], c1 = sx[2] * sy[0] - sx[0] * sy[2];
-	float a2 = sy[0] - sy[1], b2 = sx[1] - sx[0], c2 = sx[0] * sy[1] - sx[1] * sy[0];
-	const Vtx& fv = flat ? A : A;
+	float ea[3] = {(sy[1] - sy[2]) * inv, (sy[2] - sy[0]) * inv, (sy[0] - sy[1]) * inv};
+	float eb[3] = {(sx[2] - sx[1]) * inv, (sx[0] - sx[2]) * inv, (sx[1] - sx[0]) * inv};
+	float ec[3] = {(sx[1] * sy[2] - sx[2] * sy[1]) * inv, (sx[2] * sy[0] - sx[0] * sy[2]) * inv, (sx[0] * sy[1] - sx[1] * sy[0]) * inv};
+	auto plane = [&](float v0, float v1, float v2, bool persp) {
+		float k0 = persp ? iw[0] * v0 : v0, k1 = persp ? iw[1] * v1 : v1, k2 = persp ? iw[2] * v2 : v2;
+		return Plane{ea[0] * k0 + ea[1] * k1 + ea[2] * k2, eb[0] * k0 + eb[1] * k1 + eb[2] * k2, ec[0] * k0 + ec[1] * k1 + ec[2] * k2};
+	};
+	Plane pz = plane(sz[0], sz[1], sz[2], false), pq = plane(1, 1, 1, true);
+	Plane pr = plane(A.r, B.r, C.r, true), pg = plane(A.g, B.g, C.g, true), pb = plane(A.b, B.b, C.b, true), pa = plane(A.a, B.a, C.a, true);
+	Plane ps = plane(A.s, B.s, C.s, true), pt = plane(A.t, B.t, C.t, true), pf = plane(A.fd, B.fd, C.fd, true);
+	bool fastWrite = c.blend == 0 && !c.fogMode && !c.tex && c.athr == 0 && (c.cmask & 0xE);
+	const float eps = -1e-5f;
 	for (int y = miny; y <= maxy; y++) {
 		float py = y + 0.5f;
-		for (int x = minx; x <= maxx; x++) {
+		float lo = (float)minx, hi = (float)maxx; bool empty = false;
+		for (int i = 0; i < 3; i++) {
+			float si = eb[i] * py + ec[i];
+			if (ea[i] > 1e-12f) lo = std::max(lo, std::ceil((eps - si) / ea[i] - 0.5f));
+			else if (ea[i] < -1e-12f) hi = std::min(hi, std::floor((eps - si) / ea[i] - 0.5f));
+			else if (si < eps) empty = true;
+		}
+		if (empty || lo > hi) continue;
+		int xs = (int)lo, xe = (int)hi;
+		float zr = pz.ay * py + pz.c, qr = pq.ay * py + pq.c;
+		float rr = pr.ay * py + pr.c, gr = pg.ay * py + pg.c, br = pb.ay * py + pb.c, ar = pa.ay * py + pa.c;
+		float sr = ps.ay * py + ps.c, tr = pt.ay * py + pt.c, fr = pf.ay * py + pf.c;
+		u4* row = c.pix + y * c.pw; float* zrow = c.zb ? c.zb + y * c.pw : nullptr;
+		for (int x = xs; x <= xe; x++) {
 			float px = x + 0.5f;
-			float l0 = (a0 * px + b0 * py + c0) * inv, l1 = (a1 * px + b1 * py + c1) * inv, l2 = (a2 * px + b2 * py + c2) * inv;
-			const float eps = -1e-5f;
-			if (l0 < eps || l1 < eps || l2 < eps) continue;
-			float z = l0 * sz[0] + l1 * sz[1] + l2 * sz[2];
+			float z = pz.ax * px + zr;
 			if (z > 1.f || z < -1.f) continue;
-			int idx = y * c.pw + x;
-			if (c.ztest && c.zb && z > c.zb[idx]) continue;
-			float p0 = l0 * iw[0], p1 = l1 * iw[1], p2 = l2 * iw[2];
-			float q = p0 + p1 + p2; if (q == 0) continue;
+			if (c.ztest && zrow && z > zrow[x]) continue;
+			float q = pq.ax * px + qr; if (q == 0) continue;
 			float rq = 1.f / q;
 			float r, g, b, al;
-			if (flat) { r = fv.r; g = fv.g; b = fv.b; al = fv.a; }
-			else {
-				r = (p0 * A.r + p1 * B.r + p2 * C.r) * rq; g = (p0 * A.g + p1 * B.g + p2 * C.g) * rq;
-				b = (p0 * A.b + p1 * B.b + p2 * C.b) * rq; al = (p0 * A.a + p1 * B.a + p2 * C.a) * rq;
+			if (flat) { r = A.r; g = A.g; b = A.b; al = A.a; }
+			else { r = (pr.ax * px + rr) * rq; g = (pg.ax * px + gr) * rq; b = (pb.ax * px + br) * rq; al = (pa.ax * px + ar) * rq; }
+			if (fastWrite) {
+				if (c.zwrite && zrow) zrow[x] = z;
+				int ir = (int)(clamp01(r) * 255.f + 0.5f), ig = (int)(clamp01(g) * 255.f + 0.5f), ib = (int)(clamp01(b) * 255.f + 0.5f);
+				row[x] = 0xFF000000u | ((u4)ir << 16) | ((u4)ig << 8) | (u4)ib;
+				continue;
 			}
 			if (c.tex) {
-				float s = (p0 * A.s + p1 * B.s + p2 * C.s) * rq, t = (p0 * A.t + p1 * B.t + p2 * C.t) * rq;
+				float s = (ps.ax * px + sr) * rq, t = (pt.ax * px + tr) * rq;
 				float tx[4]; sampleTex(c, s, t, tx);
 				bool hasA = c.tfmt == 0 || c.tfmt == 2 || c.tfmt == 4;
 				switch (c.tfunc) {
@@ -116,26 +136,28 @@ void raster(const Ctx& c, const Vtx& A, const Vtx& B, const Vtx& C, bool flat) {
 				}
 			}
 			if (c.fogMode) {
-				float d = (p0 * A.fd + p1 * B.fd + p2 * C.fd) * rq, f;
+				float d = (pf.ax * px + fr) * rq, f;
 				if (c.fogMode == 1) f = (c.fogFar - d) / (c.fogFar - c.fogNear); else f = std::exp(-c.fogDen * d);
 				f = clamp01(f);
 				r = r * f + c.fogR * (1 - f); g = g * f + c.fogG * (1 - f); b = b * f + c.fogB * (1 - f);
 			}
 			r = clamp01(r); g = clamp01(g); b = clamp01(b); al = clamp01(al);
 			if ((int)(al * 255.f + 0.5f) < c.athr) continue;
-			if (c.zwrite && c.zb) c.zb[idx] = z;
-			if (!(c.cmask & 0xE)) continue;  // colour write disabled
-			u4 dst = c.pix[idx];
-			float dr = ((dst >> 16) & 255) / 255.f, dg = ((dst >> 8) & 255) / 255.f, db = (dst & 255) / 255.f;
+			if (c.zwrite && zrow) zrow[x] = z;
+			if (!(c.cmask & 0xE)) continue;
 			float orr, og, ob;
-			switch (c.blend) {
-				case 1: orr = r * al + dr * (1 - al); og = g * al + dg * (1 - al); ob = b * al + db * (1 - al); break;
-				case 2: orr = clamp01(dr + r * al); og = clamp01(dg + g * al); ob = clamp01(db + b * al); break;
-				case 3: orr = dr * r; og = dg * g; ob = db * b; break;
-				case 4: orr = clamp01(dr * r * 2); og = clamp01(dg * g * 2); ob = clamp01(db * b * 2); break;
-				default: orr = r; og = g; ob = b; break;
+			if (c.blend == 0) { orr = r; og = g; ob = b; }
+			else {
+				u4 dst = row[x];
+				float dr = ((dst >> 16) & 255) * (1.f / 255.f), dg = ((dst >> 8) & 255) * (1.f / 255.f), db = (dst & 255) * (1.f / 255.f);
+				switch (c.blend) {
+					case 1: orr = r * al + dr * (1 - al); og = g * al + dg * (1 - al); ob = b * al + db * (1 - al); break;
+					case 2: orr = clamp01(dr + r * al); og = clamp01(dg + g * al); ob = clamp01(db + b * al); break;
+					case 3: orr = dr * r; og = dg * g; ob = db * b; break;
+					default: orr = clamp01(dr * r * 2); og = clamp01(dg * g * 2); ob = clamp01(db * b * 2); break;
+				}
 			}
-			c.pix[idx] = 0xFF000000u | ((u4)(orr * 255.f + 0.5f) << 16) | ((u4)(og * 255.f + 0.5f) << 8) | (u4)(ob * 255.f + 0.5f);
+			row[x] = 0xFF000000u | ((u4)(orr * 255.f + 0.5f) << 16) | ((u4)(og * 255.f + 0.5f) << 8) | (u4)(ob * 255.f + 0.5f);
 		}
 	}
 }
@@ -182,6 +204,47 @@ static float readComp(const u1* base, int kind, int idx) {
 }
 
 void registerM3gNatives(VM& vm) {
+	// down0(real, rw, rh, small, sw, sh, div, x0,y0,x1,y1): copy region of real image (rect in real coords) into the reduced buffer
+	NAT("javax/microedition/m3g/Graphics3D.down0([III[IIIIIIII)V", {
+		const u4* real = (const u4*)vm.arrData(a[0]); int rw = (int)a[1], rh = (int)a[2]; u4* sm = (u4*)vm.arrData(a[3]);
+		int sw = (int)a[4], sh = (int)a[5], dv = (int)a[6], x0 = (int)a[7], y0 = (int)a[8], x1 = (int)a[9], y1 = (int)a[10];
+		for (int y = std::max(0, y0 / dv); y < std::min(sh, (y1 + dv - 1) / dv); y++) {
+			int ry = std::min(rh - 1, y * dv + dv / 2);
+			for (int x = std::max(0, x0 / dv); x < std::min(sw, (x1 + dv - 1) / dv); x++) sm[y * sw + x] = real[ry * rw + std::min(rw - 1, x * dv + dv / 2)];
+		} })
+	// up0(small, sw, sh, real, rw, rh, div, x0,y0,x1,y1): replicate the reduced buffer into the real image over rect (real coords)
+	NAT("javax/microedition/m3g/Graphics3D.up0([III[IIIIIIII)V", {
+		const u4* sm = (const u4*)vm.arrData(a[0]); int sw = (int)a[1], sh = (int)a[2]; u4* real = (u4*)vm.arrData(a[3]);
+		int rw = (int)a[4], rh = (int)a[5], dv = (int)a[6], x0 = std::max(0, (int)a[7]), y0 = std::max(0, (int)a[8]), x1 = std::min(rw, (int)a[9]), y1 = std::min(rh, (int)a[10]);
+		for (int y = y0; y < y1; y++) {
+			const u4* srow = sm + std::min(sh - 1, y / dv) * sw; u4* drow = real + y * rw;
+			for (int x = x0; x < x1; x++) drow[x] = srow[std::min(sw - 1, x / dv)];
+		} })
+	NAT("javax/microedition/m3g/Graphics3D.skin0([F[F[F[I)V", {
+		const float* rest = (const float*)vm.arrData(a[0]); float* out = (float*)vm.arrData(a[1]);
+		const float* mats = (const float*)vm.arrData(a[2]); const int* rg = (const int*)vm.arrData(a[3]);
+		int n = vm.arrLen(a[0]) / 3, ne = vm.arrLen(a[3]) / 3;
+		std::vector<float> ws((size_t)n, 0.f);
+		for (int i = 0; i < n * 3; i++) out[i] = 0.f;
+		for (int e = 0; e < ne; e++) {
+			const float* m = mats + e * 12; float w = (float)rg[e * 3]; int first = rg[e * 3 + 1], cnt = rg[e * 3 + 2];
+			if (w <= 0) continue;
+			for (int v = first; v < first + cnt && v < n; v++) {
+				float x = rest[v * 3], y = rest[v * 3 + 1], z = rest[v * 3 + 2];
+				out[v * 3] += w * (m[0] * x + m[1] * y + m[2] * z + m[3]);
+				out[v * 3 + 1] += w * (m[4] * x + m[5] * y + m[6] * z + m[7]);
+				out[v * 3 + 2] += w * (m[8] * x + m[9] * y + m[10] * z + m[11]);
+				ws[v] += w;
+			}
+		}
+		for (int v = 0; v < n; v++) {
+			if (ws[v] > 0) { float k = 1.f / ws[v]; out[v * 3] *= k; out[v * 3 + 1] *= k; out[v * 3 + 2] *= k; }
+			else { out[v * 3] = rest[v * 3]; out[v * 3 + 1] = rest[v * 3 + 1]; out[v * 3 + 2] = rest[v * 3 + 2]; }
+		} })
+	NAT("javax/microedition/m3g/Graphics3D.axpy0([F[FF)V", {
+		float* o = (float*)vm.arrData(a[0]); const float* s = (const float*)vm.arrData(a[1]); float w = F(a[2]);
+		int n = std::min(vm.arrLen(a[0]), vm.arrLen(a[1]));
+		for (int i = 0; i < n; i++) o[i] += s[i] * w; })
 	NAT("javax/microedition/m3g/Graphics3D.clear0([I[FIIIIIII)V", {
 		u4* pix = a[0] ? (u4*)vm.arrData(a[0]) : nullptr; float* zb = a[1] ? (float*)vm.arrData(a[1]) : nullptr;
 		int pw = (int)a[2], x0 = (int)a[3], y0 = (int)a[4], x1 = (int)a[5], y1 = (int)a[6]; u4 col = a[7]; int flags = (int)a[8];

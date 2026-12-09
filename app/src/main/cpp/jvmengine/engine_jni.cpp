@@ -8,6 +8,7 @@
 #include <unordered_set>
 #include <array>
 #include <mutex>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include "vm.h"
@@ -19,6 +20,7 @@ using namespace jvm;
 
 namespace {
 
+static std::atomic<int> g_render3d{1};
 struct Engine {
 	VM vm;
 	ZipArchive lib, app;
@@ -119,6 +121,7 @@ FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmid
 	};
 	vm.host.getProperty = [e](const std::string& k, bool& f) -> std::string {
 		f = true;
+		if (k == "engine.render3d") return std::to_string(g_render3d.load());
 		if (k.compare(0, 4, "app:") == 0) {
 			std::string key = k.substr(4) + ": ", m = "\n" + e->manifest;
 			size_t p = m.find("\n" + key);
@@ -306,6 +309,7 @@ FN(jboolean, nRewindPop)(JNIEnv* env, jclass, jlong h, jint steps) {
 	if (r) { std::lock_guard<std::mutex> g(e->evMutex); e->events.clear(); e->events.push_back({7, 0, 0}); }
 	return r;
 }
+FN(void, nSetRender3d)(JNIEnv*, jclass, jint d) { g_render3d = d < 1 ? 1 : d > 4 ? 4 : d; }
 FN(jint, nRewindSize)(JNIEnv*, jclass, jlong h) { Engine* e = (Engine*)(intptr_t)h; return e ? e->rewind.size() : 0; }
 FN(void, nDestroy)(JNIEnv* env, jclass, jlong h) {
 	Engine* e = (Engine*)(intptr_t)h; if (!e) return;

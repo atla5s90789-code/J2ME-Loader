@@ -1,6 +1,6 @@
 package javax.microedition.m3g;
 public class VertexArray extends Object3D {
-	int n, comps, size; byte[] b; short[] s;
+	int n, comps, size, ver; byte[] b; short[] s;
 	public VertexArray(int numVertices, int numComponents, int componentSize) {
 		if (numVertices < 1 || numVertices > 65535 || numComponents < 2 || numComponents > 4 || componentSize < 1 || componentSize > 2) throw new IllegalArgumentException();
 		n = numVertices; comps = numComponents; size = componentSize;
@@ -13,12 +13,12 @@ public class VertexArray extends Object3D {
 	public void set(int first, int count, byte[] v) {
 		if (v == null) throw new NullPointerException();
 		if (size != 1 || count < 0 || first < 0 || first + count > n || v.length < count * comps) throw new IllegalArgumentException();
-		System.arraycopy(v, 0, b, first * comps, count * comps);
+		System.arraycopy(v, 0, b, first * comps, count * comps); ver++;
 	}
 	public void set(int first, int count, short[] v) {
 		if (v == null) throw new NullPointerException();
 		if (size != 2 || count < 0 || first < 0 || first + count > n || v.length < count * comps) throw new IllegalArgumentException();
-		System.arraycopy(v, 0, s, first * comps, count * comps);
+		System.arraycopy(v, 0, s, first * comps, count * comps); ver++;
 	}
 	public void get(int first, int count, byte[] o) {
 		if (size != 1 || count < 0 || first < 0 || first + count > n || o.length < count * comps) throw new IllegalArgumentException();

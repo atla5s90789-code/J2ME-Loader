@@ -2,7 +2,7 @@ package javax.microedition.m3g;
 public class VertexBuffer extends Object3D {
 	VertexArray pos, nor, col; float pScale = 1f; float[] pBias = new float[3]; int defColor = 0xFFFFFFFF;
 	VertexArray[] tex = new VertexArray[8]; float[] tScale = new float[8]; float[][] tBias = new float[8][3];
-	int count = -1;
+	int count = -1; float[] restCache; VertexArray restArr; int restVer;
 	public VertexBuffer() {}
 	private void chk(VertexArray a) { if (count >= 0 && a.getVertexCount() != count) throw new IllegalArgumentException(); }
 	private void upd() { count = -1; if (pos != null) count = pos.n; else if (nor != null) count = nor.n; else if (col != null) count = col.n; else for (int i = 0; i < 8; i++) if (tex[i] != null) { count = tex[i].n; break; } }

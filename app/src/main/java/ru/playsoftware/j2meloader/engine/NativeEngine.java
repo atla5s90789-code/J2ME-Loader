@@ -32,6 +32,7 @@ public final class NativeEngine {
 	public static native boolean nRewindPop(long h, int steps);
 
 	public static native int nRewindSize(long h);
+	public static native void nSetRender3d(int div);
 
 	public static native void nDestroy(long h);
 }

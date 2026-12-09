@@ -4,6 +4,7 @@ import javax.microedition.lcdui.Graphics;
 public final class Graphics3D {
 	public static final int ANTIALIAS = 2, DITHER = 4, TRUE_COLOR = 8, OVERWRITE = 16;
 	private static Graphics3D inst;
+	private int div = 1; private int[] rpix, spix; private int rw, rh;
 	private Object target; private int[] pix; private float[] z; private int tw, th, ox, oy; private int[] clip = new int[4];
 	private int vx, vy, vw, vh; private boolean vpSet; private float zNear, zFar = 1f; private int hints;
 	private Camera cam; private float[] proj = new float[16], view = new float[16];
@@ -27,17 +28,34 @@ public final class Graphics3D {
 	public void bindTarget(Object t, boolean depth, int hints) {
 		if (t == null) throw new NullPointerException();
 		if (target != null) throw new IllegalStateException("Graphics3D already has a rendering target");
+		int[] rp; int w, h, tx0, ty0; int[] cl;
 		if (t instanceof Graphics) {
 			Graphics g = (Graphics) t;
-			pix = g._pix(); tw = g._pw(); th = g._ph(); ox = g._tx(); oy = g._ty(); clip = g._clip();
+			rp = g._pix(); w = g._pw(); h = g._ph(); tx0 = g._tx(); ty0 = g._ty(); cl = g._clip();
 		} else if (t instanceof Image2D) {
-			Image2D im = (Image2D) t; pix = im.px; tw = im.w; th = im.h; ox = 0; oy = 0; clip = new int[] {0, 0, tw, th};
+			Image2D im = (Image2D) t; rp = im.px; w = im.w; h = im.h; tx0 = 0; ty0 = 0; cl = new int[] {0, 0, w, h};
 		} else throw new IllegalArgumentException();
+		int d = 1;
+		try { String v = System.getProperty("engine.render3d"); if (v != null) d = Integer.parseInt(v); } catch (Exception e) { d = 1; }
+		if (d < 1) d = 1;
+		div = d; rpix = rp; rw = w; rh = h; ox = tx0; oy = ty0; clip = cl;
+		if (d > 1) {
+			int sw = (w + d - 1) / d, sh = (h + d - 1) / d;
+			if (spix == null || spix.length != sw * sh) spix = new int[sw * sh];
+			down0(rp, w, h, spix, sw, sh, d, 0, 0, w, h);
+			pix = spix; tw = sw; th = sh;
+		} else { pix = rp; tw = w; th = h; }
 		target = t; this.hints = hints;
 		if (depth) { if (z == null || z.length != tw * th) z = new float[tw * th]; } else z = null;
-		if (!vpSet || vx + vw > tw + 4096) { vx = 0; vy = 0; vw = tw; vh = th; }
+		if (!vpSet || vx + vw > rw + 4096) { vx = 0; vy = 0; vw = rw; vh = rh; }
 	}
-	public void releaseTarget() { target = null; pix = null; }
+	public void releaseTarget() {
+		if (target != null && div > 1) {
+			int x0 = Math.max(clip[0], vx + ox), y0 = Math.max(clip[1], vy + oy), x1 = Math.min(clip[2], vx + ox + vw), y1 = Math.min(clip[3], vy + oy + vh);
+			if (x0 < x1 && y0 < y1) up0(spix, tw, th, rpix, rw, rh, div, x0, y0, x1, y1);
+		}
+		target = null; pix = null; rpix = null; div = 1;
+	}
 	public Object getTarget() { return target; }
 	public void setViewport(int x, int y, int w, int h) {
 		if (w <= 0 || h <= 0 || w > 1024 || h > 1024) throw new IllegalArgumentException();
@@ -57,10 +75,19 @@ public final class Graphics3D {
 		if (x0 >= x1 || y0 >= y1) return;
 		int col = 0, flags = 3;
 		if (bg != null) { col = bg.color; flags = (bg.colorClear ? 1 : 0) | (bg.depthClear ? 2 : 0); }
+		if (div > 1) {
+			clear0(spix, z, tw, x0 / div, y0 / div, Math.min(tw, (x1 + div - 1) / div), Math.min(th, (y1 + div - 1) / div), col, flags);
+			if (bg != null && bg.image != null && bg.colorClear) {
+				clear0(rpix, null, rw, x0, y0, x1, y1, col, 1);
+				drawBackgroundImage(bg, rpix, rw, x0, y0, x1, y1);
+				down0(rpix, rw, rh, spix, tw, th, div, x0, y0, x1, y1);
+			}
+			return;
+		}
 		clear0(pix, z, tw, x0, y0, x1, y1, col, flags);
-		if (bg != null && bg.image != null && bg.colorClear) drawBackgroundImage(bg, x0, y0, x1, y1);
+		if (bg != null && bg.image != null && bg.colorClear) drawBackgroundImage(bg, pix, tw, x0, y0, x1, y1);
 	}
-	private void drawBackgroundImage(Background bg, int x0, int y0, int x1, int y1) {
+	private void drawBackgroundImage(Background bg, int[] pix, int tw, int x0, int y0, int x1, int y1) {
 		Image2D im = bg.image; int cw = bg.cw, ch = bg.ch;
 		if (cw <= 0 || ch <= 0) return;
 		int bx = vx + ox, by = vy + oy;
@@ -156,6 +183,11 @@ public final class Graphics3D {
 		}
 	}
 	static float[] decodePositions(VertexBuffer vb) {
+		VertexArray p0 = vb.pos;
+		if (vb.restCache != null && vb.restArr == p0 && vb.restVer == p0.ver) return vb.restCache;
+		float[] r = decode(vb); vb.restCache = r; vb.restArr = p0; vb.restVer = p0.ver; return r;
+	}
+	private static float[] decode(VertexBuffer vb) {
 		VertexArray p = vb.pos; int n = p.n; float[] o = new float[n * 3];
 		for (int i = 0; i < n; i++) {
 			o[i * 3] = p.comp(i, 0) * vb.pScale + vb.pBias[0]; o[i * 3 + 1] = p.comp(i, 1) * vb.pScale + vb.pBias[1]; o[i * 3 + 2] = p.comp(i, 2) * vb.pScale + vb.pBias[2];
@@ -174,8 +206,9 @@ public final class Graphics3D {
 		float[] mv = new float[16], mvp = new float[16];
 		Transform.mul(view, model, mv); Transform.mul(proj, mv, mvp);
 		System.arraycopy(mvp, 0, fp, 0, 16); System.arraycopy(mv, 0, fp, 16, 16);
-		ip[0] = tw; ip[1] = th; ip[2] = vx + ox; ip[3] = vy + oy; ip[4] = vw; ip[5] = vh;
-		ip[6] = clip[0]; ip[7] = clip[1]; ip[8] = clip[2]; ip[9] = clip[3];
+		int d = div;
+		ip[0] = tw; ip[1] = th; ip[2] = (vx + ox) / d; ip[3] = (vy + oy) / d; ip[4] = Math.max(1, vw / d); ip[5] = Math.max(1, vh / d);
+		ip[6] = clip[0] / d; ip[7] = clip[1] / d; ip[8] = (clip[2] + d - 1) / d; ip[9] = (clip[3] + d - 1) / d;
 		PolygonMode pm = ap.poly;
 		ip[10] = pm == null ? 1 : (pm.cull == PolygonMode.CULL_BACK ? 1 : pm.cull == PolygonMode.CULL_FRONT ? 2 : 0);
 		ip[11] = pm != null && pm.wind == PolygonMode.WINDING_CW ? 1 : 0;
@@ -276,6 +309,10 @@ public final class Graphics3D {
 		draw(vb, ib, a2, id, alpha, pos);
 		view = sv; proj = sp;
 	}
+	static native void down0(int[] real, int rw, int rh, int[] small, int sw, int sh, int div, int x0, int y0, int x1, int y1);
+	static native void up0(int[] small, int sw, int sh, int[] real, int rw, int rh, int div, int x0, int y0, int x1, int y1);
+	static native void skin0(float[] rest, float[] out, float[] mats, int[] ranges);
+	static native void axpy0(float[] out, float[] src, float w);
 	static native void clear0(int[] pix, float[] z, int pw, int x0, int y0, int x1, int y1, int color, int flags);
 	static native void draw0(int[] pix, float[] z, int[] ip, float[] fp, Object[] va, int[] idx, Object[] tex);
 }

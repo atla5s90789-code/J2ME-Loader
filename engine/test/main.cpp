@@ -42,6 +42,7 @@ int main(int argc, char** argv) {
 	};
 	vm->host.getProperty = [&](const std::string& k, bool& f) -> std::string {
 		f = true;
+		if (k == "engine.render3d") { const char* r = getenv("RENDER3D"); return r ? r : "1"; }
 		if (k.compare(0, 4, "app:") == 0) {
 			std::vector<u1> mf;
 			for (auto& d : dirs) if (readFile(d + "/META-INF/MANIFEST.MF", mf)) break;

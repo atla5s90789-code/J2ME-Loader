@@ -363,6 +363,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 			gameW = p.getInt("engine_w", 240);
 			gameH = p.getInt("engine_h", 320);
 			budgetMs = p.getInt("engine_budget", 14);
+			NativeEngine.nSetRender3d(p.getInt("engine_3d", 1));
 			controls.setGameSize(gameW, gameH);
 			controls.setScaleMode(p.getInt("engine_scale", 0));
 		} catch (Throwable ignored) { }
@@ -375,7 +376,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		int sc = p.getInt("engine_scale", 0);
 		String[] items = {"Ukuran layar game: " + gameW + " x " + gameH + " (restart)",
 				"Skala layar: " + scaleNames[sc % 2],
-				"Jatah CPU interpreter: " + budgetMs + " ms/frame"};
+				"Jatah CPU interpreter: " + budgetMs + " ms/frame",
+				"Resolusi 3D: " + (p.getInt("engine_3d", 1) == 1 ? "100% (tajam)" : p.getInt("engine_3d", 1) == 2 ? "50% (ringan)" : "33% (paling ringan)")};
 		new AlertDialog.Builder(this)
 				.setTitle("Pengaturan engine")
 				.setItems(items, (d, which) -> {
@@ -393,6 +395,11 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 						prefs().edit().putInt("engine_scale", n).apply();
 						controls.setScaleMode(n);
 						toastUi(scaleNames[n]);
+					} else if (which == 3) {
+						int n = p.getInt("engine_3d", 1) % 3 + 1;
+						prefs().edit().putInt("engine_3d", n).apply();
+						NativeEngine.nSetRender3d(n);
+						toastUi(n == 1 ? "Resolusi 3D 100%" : n == 2 ? "Resolusi 3D 50% (lebih ringan)" : "Resolusi 3D 33% (paling ringan)");
 					} else {
 						int k = 0;
 						for (int j = 0; j < BUDGETS.length; j++) if (BUDGETS[j] == budgetMs) k = j;

@@ -154,6 +154,7 @@ void raster(const Ctx& c, const Vtx& A, const Vtx& B, const Vtx& C, bool flat) {
 					case 1: orr = r * al + dr * (1 - al); og = g * al + dg * (1 - al); ob = b * al + db * (1 - al); break;
 					case 2: orr = clamp01(dr + r * al); og = clamp01(dg + g * al); ob = clamp01(db + b * al); break;
 					case 3: orr = dr * r; og = dg * g; ob = db * b; break;
+					case 5: orr = clamp01(dr - r * al); og = clamp01(dg - g * al); ob = clamp01(db - b * al); break;
 					default: orr = clamp01(dr * r * 2); og = clamp01(dg * g * 2); ob = clamp01(db * b * 2); break;
 				}
 			}
@@ -344,6 +345,119 @@ void registerM3gNatives(VM& vm) {
 			int i0 = idx[i], i1 = idx[i + 1], i2 = idx[i + 2];
 			if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= nV || i1 >= nV || i2 >= nV) continue;
 			drawTri(c, vs[i0], vs[i1], vs[i2], flat);
+		} })
+
+	// ---- Mascot Capsule v3 ----
+	// skin0(ov, sv, on, sn, bcount, bparent, bmat, act): bone hierarchy skinning of vertices and normals
+	NAT("com/mascotcapsule/micro3d/v3/Rast.skin0([F[F[F[F[I[I[F[F)V", {
+		const float* ov = (const float*)vm.arrData(a[0]); float* sv = (float*)vm.arrData(a[1]);
+		const float* on = a[2] ? (const float*)vm.arrData(a[2]) : nullptr; float* sn = a[3] ? (float*)vm.arrData(a[3]) : nullptr;
+		const int* bc = (const int*)vm.arrData(a[4]); const int* bp = (const int*)vm.arrData(a[5]);
+		const float* bm = (const float*)vm.arrData(a[6]); const float* act = a[7] ? (const float*)vm.arrData(a[7]) : nullptr;
+		int nb = vm.arrLen(a[4]), nact = act ? vm.arrLen(a[7]) / 12 : 0, nv = vm.arrLen(a[0]) / 3;
+		std::vector<float> tm((size_t)nb * 12);
+		auto mul = [](const float* l, const float* r, float* o) {
+			float t[12];
+			for (int i = 0; i < 3; i++) {
+				t[i * 4] = l[i * 4] * r[0] + l[i * 4 + 1] * r[4] + l[i * 4 + 2] * r[8];
+				t[i * 4 + 1] = l[i * 4] * r[1] + l[i * 4 + 1] * r[5] + l[i * 4 + 2] * r[9];
+				t[i * 4 + 2] = l[i * 4] * r[2] + l[i * 4 + 1] * r[6] + l[i * 4 + 2] * r[10];
+				t[i * 4 + 3] = l[i * 4] * r[3] + l[i * 4 + 1] * r[7] + l[i * 4 + 2] * r[11] + l[i * 4 + 3];
+			}
+			memcpy(o, t, sizeof t);
+		};
+		int v = 0;
+		for (int i = 0; i < nb; i++) {
+			float* m = &tm[(size_t)i * 12];
+			if (bp[i] < 0 || bp[i] >= i) memcpy(m, bm + i * 12, 48); else mul(&tm[(size_t)bp[i] * 12], bm + i * 12, m);
+			if (i < nact) mul(m, act + i * 12, m);
+			for (int j = 0; j < bc[i] && v < nv; j++, v++) {
+				float x = ov[v * 3], y = ov[v * 3 + 1], z = ov[v * 3 + 2];
+				sv[v * 3] = x * m[0] + y * m[1] + z * m[2] + m[3];
+				sv[v * 3 + 1] = x * m[4] + y * m[5] + z * m[6] + m[7];
+				sv[v * 3 + 2] = x * m[8] + y * m[9] + z * m[10] + m[11];
+				if (on && sn) {
+					x = on[v * 3]; y = on[v * 3 + 1]; z = on[v * 3 + 2];
+					sn[v * 3] = x * m[0] + y * m[1] + z * m[2]; sn[v * 3 + 1] = x * m[4] + y * m[5] + z * m[6]; sn[v * 3 + 2] = x * m[8] + y * m[9] + z * m[10];
+				}
+			}
+		}
+		for (; v < nv; v++) { sv[v * 3] = ov[v * 3]; sv[v * 3 + 1] = ov[v * 3 + 1]; sv[v * 3 + 2] = ov[v * 3 + 2]; if (on && sn) { sn[v * 3] = on[v * 3]; sn[v * 3 + 1] = on[v * 3 + 1]; sn[v * 3 + 2] = on[v * 3 + 2]; } } })
+	NAT("com/mascotcapsule/micro3d/v3/Rast.clearZ0([FII)V", {
+		float* z = (float*)vm.arrData(a[0]); int n = std::min((int)a[2], vm.arrLen(a[0]));
+		for (int i = 0; i < n; i++) z[i] = 1.0f; })
+	// draw0(pix, zb, ip, fp, sv, sn, tri, uv, tflag, tcol, tpat, texA, texO)
+	NAT("com/mascotcapsule/micro3d/v3/Rast.draw0([I[F[I[F[F[F[I[F[I[I[I[Ljava/lang/Object;[Ljava/lang/Object;)V", {
+		if (!a[0] || !a[2] || !a[3] || !a[4] || !a[6] || !a[7] || !a[8] || !a[9] || !a[10]) return;
+		int* ip = (int*)vm.arrData(a[2]); const float* fp = (const float*)vm.arrData(a[3]);
+		const float* sv = (const float*)vm.arrData(a[4]); const float* sn = a[5] ? (const float*)vm.arrData(a[5]) : nullptr;
+		const int* tri = (const int*)vm.arrData(a[6]); const float* uv = (const float*)vm.arrData(a[7]);
+		const int* tflag = (const int*)vm.arrData(a[8]); const int* tcol = (const int*)vm.arrData(a[9]); const int* tpat = (const int*)vm.arrData(a[10]);
+		const u4* texA = a[11] ? (const u4*)vm.arrData(a[11]) : nullptr; const u4* texO = a[12] ? (const u4*)vm.arrData(a[12]) : nullptr;
+		int nv = vm.arrLen(a[4]) / 3, ntri = ip[12];
+		if (ntri > vm.arrLen(a[8])) ntri = vm.arrLen(a[8]);
+		Ctx c{};
+		c.pix = (u4*)vm.arrData(a[0]); c.zb = a[1] ? (float*)vm.arrData(a[1]) : nullptr;
+		c.pw = ip[0]; c.ph = ip[1]; c.vx = 0; c.vy = 0; c.vw = c.pw; c.vh = c.ph;
+		c.cx0 = std::max(0, ip[2]); c.cy0 = std::max(0, ip[3]); c.cx1 = std::min(c.pw, ip[4]); c.cy1 = std::min(c.ph, ip[5]);
+		if (c.cx0 >= c.cx1 || c.cy0 >= c.cy1 || nv <= 0) return;
+		int pass = ip[6], lit = ip[7], toon = ip[8], pattern = ip[13], semi = ip[14];
+		int ipc[16] = {0}; ipc[11] = 1; c.ip = ipc;
+		c.ztest = c.zb ? 1 : 0; c.zwrite = pass == 0; c.cmask = 0xF; c.tfmt = 4; c.tfunc = 1; c.wrapS = c.wrapT = 1; c.tfilter = 0;
+		float persp = fp[12], sxs = fp[13], sys = fp[14], cxs = fp[15], cys = fp[16], nr = fp[17], fr = fp[18];
+		float lx = fp[19], ly = fp[20], lz = fp[21], dI = fp[22], aI = fp[23];
+		float kx = 2.f / c.pw, ky = 2.f / c.ph, bx = 2.f * cxs / c.pw - 1.f, by = 2.f * cys / c.ph - 1.f;
+		struct PV { float x, y, z, w, lt; };
+		std::vector<PV> pv((size_t)nv);
+		for (int i = 0; i < nv; i++) {
+			float x = sv[i * 3], y = sv[i * 3 + 1], z = sv[i * 3 + 2];
+			float xv = fp[0] * x + fp[1] * y + fp[2] * z + fp[3], yv = fp[4] * x + fp[5] * y + fp[6] * z + fp[7], zv = fp[8] * x + fp[9] * y + fp[10] * z + fp[11];
+			PV& o = pv[i];
+			if (persp != 0) { o.w = zv; o.x = bx * zv + xv * sxs * kx; o.y = -(by * zv + yv * sys * ky); o.z = (fr + nr) / (fr - nr) * zv - 2.f * fr * nr / (fr - nr); }
+			else { o.w = 1.f; o.x = bx + xv * sxs * kx; o.y = -(by + yv * sys * ky); o.z = zv / 65536.f; }
+			o.lt = 1.f;
+			if (lit && sn) {
+				float nx = fp[0] * sn[i * 3] + fp[1] * sn[i * 3 + 1] + fp[2] * sn[i * 3 + 2], ny = fp[4] * sn[i * 3] + fp[5] * sn[i * 3 + 1] + fp[6] * sn[i * 3 + 2], nz = fp[8] * sn[i * 3] + fp[9] * sn[i * 3 + 1] + fp[10] * sn[i * 3 + 2];
+				float l = vlen(nx, ny, nz); if (l > 1e-8f) { nx /= l; ny /= l; nz /= l; }
+				float lam = nx * lx + ny * ly + nz * lz; if (lam < 0) lam = 0;
+				float li = aI + dI * lam; if (li > 1.f) li = 1.f;
+				if (toon) li = li < ip[9] / 255.f ? ip[11] / 255.f : ip[10] / 255.f;
+				o.lt = li;
+			}
+		}
+		for (int t = 0; t < ntri; t++) {
+			int tf = tflag[t];
+			if ((tpat[t] & pattern) != tpat[t]) continue;
+			int bm = (tf >> 1) & 3;
+			bool blended = bm != 0 && semi;
+			if ((pass == 1) != blended) continue;
+			int i0 = tri[t * 3], i1 = tri[t * 3 + 1], i2 = tri[t * 3 + 2];
+			if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= nv || i1 >= nv || i2 >= nv) continue;
+			bool isCol = (tf & 64) != 0, lt = (tf & 16) != 0;
+			int face = (tf >> 8) & 15, slot = ip[48 + face];
+			c.tex = nullptr;
+			if (!isCol) {
+				if (slot < 0 || slot >= 16 || !texA || !texO) continue;
+				u4 ra = ((const u4*)texA)[slot], ro = ((const u4*)texO)[slot];
+				u4 ref = (tf & 1) ? ra : ro;
+				if (!ref) continue;
+				c.tw = ip[16 + slot]; c.th = ip[32 + slot];
+				if (c.tw <= 0 || c.th <= 0 || vm.arrLen(ref) < c.tw * c.th) continue;
+				c.tex = (const u4*)vm.arrData(ref);
+			}
+			c.athr = (!isCol && (tf & 1)) ? 1 : 0;
+			ipc[10] = (tf & 8) ? 0 : 1;
+			c.blend = blended ? (bm == 1 ? 1 : bm == 2 ? 2 : 5) : 0;
+			float al = (blended && bm == 1) ? 0.5f : 1.f;
+			int ids[3] = {i0, i1, i2}; Vtx v[3];
+			for (int k = 0; k < 3; k++) {
+				const PV& p = pv[ids[k]]; Vtx& o = v[k];
+				o.x = p.x; o.y = p.y; o.z = p.z; o.w = p.w; o.fd = 0; o.a = al;
+				float l = (lit && lt) ? p.lt : 1.f;
+				if (isCol) { int cc = tcol[t]; o.r = ((cc >> 16) & 255) / 255.f * l; o.g = ((cc >> 8) & 255) / 255.f * l; o.b = (cc & 255) / 255.f * l; o.s = o.t = 0; }
+				else { o.r = o.g = o.b = l; o.s = uv[t * 6 + k * 2] / c.tw; o.t = uv[t * 6 + k * 2 + 1] / c.th; }
+			}
+			drawTri(c, v[0], v[1], v[2], false);
 		} })
 }
 

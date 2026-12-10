@@ -10,7 +10,8 @@ struct ArmSlots { int classId = -1; u4 r, m, host, nz, c, v, icount, lastPc; };
 ArmSlots slots;
 
 u4 slotOf(Class* c, const char* n) {
-	for (Field& f : c->fields) if (f.name == n && !(f.access & ACC_STATIC)) return f.slot;
+	for (Class* k = c; k; k = k->super)
+		for (Field& f : k->fields) if (f.name == n && !(f.access & ACC_STATIC)) return f.slot;
 	return 0;
 }
 }  // namespace
@@ -53,6 +54,73 @@ void registerArmNatives(VM& vm) {
 		t.sp = base + 1;
 		if (!vm.pushFrame(t, tm, base + 1)) { vm.throwNew(t, "java/lang/StackOverflowError"); return; }
 		t.retry = 1;
+	});
+
+	// ---- Brew.fast(int): hot helper (allocator walk, blits) translated like Arm.run
+	vm.registerNative("emu/Brew.fast(I)V", [](VM& vm, Thread& t, u4* a) {
+		Ref self = a[0];
+		Class* c = vm.classes[vm.hdr(self)->cls];
+		u4 sCpu = slotOf(c, "cpu"), sR = slotOf(c, "r");
+		Ref cpu = *vm.fieldPtr(self, sCpu), rr = *vm.fieldPtr(self, sR);
+		Class* ac = vm.classes[vm.hdr(cpu)->cls];
+		Ref mm = *vm.fieldPtr(cpu, slotOf(ac, "m"));
+		ArmCtx x; memset(&x, 0, sizeof(x));
+		x.m = (int32_t*)vm.arrData(mm); x.mw = (uint32_t)vm.arrLen(mm);
+		int rc = brew_fast_impl(&x, (int32_t*)vm.arrData(rr), (int32_t)a[1]);
+		if (rc == 0) return;
+		if (rc == 3) { vm.throwNew(t, "java/lang/ArrayIndexOutOfBoundsException", x.msg); return; }
+		if (brew_gcmark_impl(&x, x.gc0, x.gc1) == 3) vm.throwNew(t, "java/lang/ArrayIndexOutOfBoundsException", x.msg);
+	});
+	vm.registerNative("emu/Brew.gcMark(II)V", [](VM& vm, Thread& t, u4* a) {
+		Ref self = a[0]; Class* c = vm.classes[vm.hdr(self)->cls];
+		Ref cpu = *vm.fieldPtr(self, slotOf(c, "cpu"));
+		Ref mm = *vm.fieldPtr(cpu, slotOf(vm.classes[vm.hdr(cpu)->cls], "m"));
+		ArmCtx x; memset(&x, 0, sizeof(x));
+		x.m = (int32_t*)vm.arrData(mm); x.mw = (uint32_t)vm.arrLen(mm);
+		if (brew_gcmark_impl(&x, (int32_t)a[1], (int32_t)a[2]) == 3) vm.throwNew(t, "java/lang/ArrayIndexOutOfBoundsException", x.msg);
+	});
+	vm.registerNative("emu/Arm.copy(III)V", [](VM& vm, Thread& t, u4* a) {
+		Ref self = a[0]; Class* c = vm.classes[vm.hdr(self)->cls];
+		Ref mm = *vm.fieldPtr(self, slotOf(c, "m")); u1* mem = (u1*)vm.arrData(mm); u8 size = (u8)vm.arrLen(mm) * 4;
+		i4 dst = (i4)a[1], src = (i4)a[2], n = (i4)a[3];
+		if (n <= 0 || dst == src) return;
+		if ((u8)(u4)dst + n > size || (u8)(u4)src + n > size) { vm.throwNew(t, "java/lang/ArrayIndexOutOfBoundsException", "copy"); return; }
+		memmove(mem + (u4)dst, mem + (u4)src, (size_t)n);
+	});
+	vm.registerNative("emu/Arm.fill(III)V", [](VM& vm, Thread& t, u4* a) {
+		Ref self = a[0]; Class* c = vm.classes[vm.hdr(self)->cls];
+		Ref mm = *vm.fieldPtr(self, slotOf(c, "m")); u1* mem = (u1*)vm.arrData(mm); u8 size = (u8)vm.arrLen(mm) * 4;
+		i4 dst = (i4)a[1], n = (i4)a[3];
+		if (n <= 0) return;
+		if ((u8)(u4)dst + n > size) { vm.throwNew(t, "java/lang/ArrayIndexOutOfBoundsException", "fill"); return; }
+		memset(mem + (u4)dst, (int)(a[2] & 255), (size_t)n);
+	});
+	// ---- TN2Canvas.present(int[] mem, int off, int, int, int pitch): RGB565 -> ARGB frame, then repaint
+	vm.registerNative("tn2/TN2Canvas.present([IIIII)V", [](VM& vm, Thread& t, u4* a) {
+		Ref self = a[0], src = a[1];
+		Class* c = vm.classes[vm.hdr(self)->cls];
+		Ref frame = *vm.fieldPtr(self, slotOf(c, "frame"));
+		const int W = 240, H = 296;
+		if (!src || !frame || vm.arrLen(frame) < W * H) { vm.throwNew(t, "java/lang/NullPointerException", "present"); return; }
+		const u4* m = (const u4*)vm.arrData(src); u4 mw = (u4)vm.arrLen(src);
+		u4* out = (u4*)vm.arrData(frame);
+		i4 off = (i4)a[2], pitch = (i4)a[5];
+		for (int y = 0; y < H; y++) {
+			u4 addr = (u4)(off + y * pitch);
+			if (((u8)addr >> 2) + (W * 2 + 3) / 4 + 1 > mw && ((addr >> 2) + W / 2 >= mw)) { vm.throwNew(t, "java/lang/ArrayIndexOutOfBoundsException", "present"); return; }
+			for (int p = 0; p < W; p++, addr += 2) {
+				u4 v = (m[addr >> 2] >> ((addr & 2) << 3)) & 0xffff;
+				out[y * W + p] = 0xff000000u | ((v & 0xf800) << 8) | ((v & 0xe000) << 3) | ((v & 0x07e0) << 5) | ((v & 0x0600) >> 1) | ((v & 31) << 3) | ((v & 28) >> 2);
+			}
+		}
+		*vm.fieldPtr(self, slotOf(c, "haveFrame")) = 1;
+		Class* tc = vm.findClass("jvm/Tail");
+		Method* tm = tc ? vm.findMethod(tc, "run", "(Ljavax/microedition/lcdui/Canvas;)V") : nullptr;
+		if (!tm) return;
+		if (vm.classInit[tc->id] == 0 && !vm.initClass(t, tc)) { if (!t.exc) t.retry = 1; return; }
+		u4 base = (u4)(a - t.stack);
+		t.stack[base] = self; t.sp = base;
+		vm.pushFrame(t, tm, base);
 	});
 }
 

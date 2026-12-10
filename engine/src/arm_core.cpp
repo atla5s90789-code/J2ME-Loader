@@ -46,3 +46,5 @@ static inline void wr32(ArmCtx* x, int32_t a, int32_t v) {
 #pragma GCC diagnostic ignored "-Wuninitialized"
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
 #include "arm_gen.inc"
+#include "brew_fast_gen.inc"
+#include "brew_gcmark_gen.inc"

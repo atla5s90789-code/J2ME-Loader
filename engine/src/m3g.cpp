@@ -407,22 +407,36 @@ void registerM3gNatives(VM& vm) {
 		float persp = fp[12], sxs = fp[13], sys = fp[14], cxs = fp[15], cys = fp[16], nr = fp[17], fr = fp[18];
 		float lx = fp[19], ly = fp[20], lz = fp[21], dI = fp[22], aI = fp[23];
 		float kx = 2.f / c.pw, ky = 2.f / c.ph, bx = 2.f * cxs / c.pw - 1.f, by = 2.f * cys / c.ph - 1.f;
-		struct PV { float x, y, z, w, lt; };
+		const u4* sphTex = nullptr;
+		if (ip[17] && texO) { u4 sref = ((const u4*)texO)[15]; if (sref && ip[31] > 0 && ip[47] > 0 && vm.arrLen(sref) >= ip[31] * ip[47]) sphTex = (const u4*)vm.arrData(sref); }
+		struct PV { float x, y, z, w, lt, sr, sg, sb; };
 		std::vector<PV> pv((size_t)nv);
 		for (int i = 0; i < nv; i++) {
 			float x = sv[i * 3], y = sv[i * 3 + 1], z = sv[i * 3 + 2];
 			float xv = fp[0] * x + fp[1] * y + fp[2] * z + fp[3], yv = fp[4] * x + fp[5] * y + fp[6] * z + fp[7], zv = fp[8] * x + fp[9] * y + fp[10] * z + fp[11];
 			PV& o = pv[i];
 			if (persp != 0) { o.w = zv; o.x = bx * zv + xv * sxs * kx; o.y = -(by * zv + yv * sys * ky); o.z = (fr + nr) / (fr - nr) * zv - 2.f * fr * nr / (fr - nr); }
-			else { o.w = 1.f; o.x = bx + xv * sxs * kx; o.y = -(by + yv * sys * ky); o.z = zv / 65536.f; }
-			o.lt = 1.f;
-			if (lit && sn) {
+			else {
+				o.w = 1.f; o.x = bx + xv * sxs * kx; o.y = -(by + yv * sys * ky);
+				if (fp[24] != 0) o.z = zv > nr ? (fr + nr) / (fr - nr) - 2.f * fr * nr / ((fr - nr) * zv) : -1.f; else o.z = zv / 65536.f;
+			}
+			o.lt = 1.f; o.sr = o.sg = o.sb = 0.f;
+			if ((lit || sphTex) && sn) {
 				float nx = fp[0] * sn[i * 3] + fp[1] * sn[i * 3 + 1] + fp[2] * sn[i * 3 + 2], ny = fp[4] * sn[i * 3] + fp[5] * sn[i * 3 + 1] + fp[6] * sn[i * 3 + 2], nz = fp[8] * sn[i * 3] + fp[9] * sn[i * 3 + 1] + fp[10] * sn[i * 3 + 2];
 				float l = vlen(nx, ny, nz); if (l > 1e-8f) { nx /= l; ny /= l; nz /= l; }
-				float lam = nx * lx + ny * ly + nz * lz; if (lam < 0) lam = 0;
-				float li = aI + dI * lam; if (li > 1.f) li = 1.f;
-				if (toon) li = li < ip[9] / 255.f ? ip[11] / 255.f : ip[10] / 255.f;
-				o.lt = li;
+				if (lit) {
+					float lam = nx * lx + ny * ly + nz * lz; if (lam < 0) lam = 0;
+					float li = aI + dI * lam; if (li > 1.f) li = 1.f;
+					if (toon) li = li < ip[9] / 255.f ? ip[11] / 255.f : ip[10] / 255.f;
+					o.lt = li;
+				}
+				if (sphTex) {
+					int su = (int)(nx * 32.f + 32.f), svv = (int)(ny * 32.f + 32.f);
+					int sw = ip[31], sh = ip[47];
+					su = std::max(0, std::min(sw - 1, su)); svv = std::max(0, std::min(sh - 1, svv));
+					u4 px = sphTex[svv * sw + su];
+					o.sr = ((px >> 16) & 255) / 255.f; o.sg = ((px >> 8) & 255) / 255.f; o.sb = (px & 255) / 255.f;
+				}
 			}
 		}
 		for (int t = 0; t < ntri; t++) {
@@ -453,9 +467,9 @@ void registerM3gNatives(VM& vm) {
 			for (int k = 0; k < 3; k++) {
 				const PV& p = pv[ids[k]]; Vtx& o = v[k];
 				o.x = p.x; o.y = p.y; o.z = p.z; o.w = p.w; o.fd = 0; o.a = al;
-				float l = (lit && lt) ? p.lt : 1.f;
-				if (isCol) { int cc = tcol[t]; o.r = ((cc >> 16) & 255) / 255.f * l; o.g = ((cc >> 8) & 255) / 255.f * l; o.b = (cc & 255) / 255.f * l; o.s = o.t = 0; }
-				else { o.r = o.g = o.b = l; o.s = uv[t * 6 + k * 2] / c.tw; o.t = uv[t * 6 + k * 2 + 1] / c.th; }
+				float l = (lit && lt) ? p.lt : 1.f; float ar = 0, ag = 0, ab = 0; if (sphTex && (tf & 32)) { ar = p.sr; ag = p.sg; ab = p.sb; }
+				if (isCol) { int cc = tcol[t]; o.r = std::min(1.f, ((cc >> 16) & 255) / 255.f * l + ar); o.g = std::min(1.f, ((cc >> 8) & 255) / 255.f * l + ag); o.b = std::min(1.f, (cc & 255) / 255.f * l + ab); o.s = o.t = 0; }
+				else { o.r = std::min(1.f, l + ar); o.g = std::min(1.f, l + ag); o.b = std::min(1.f, l + ab); o.s = uv[t * 6 + k * 2] / c.tw; o.t = uv[t * 6 + k * 2 + 1] / c.th; }
 			}
 			drawTri(c, v[0], v[1], v[2], false);
 		} })

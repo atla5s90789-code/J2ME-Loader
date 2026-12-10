@@ -66,14 +66,14 @@ public class Graphics3D {
 		int proj, sx, sy, pw, ph, near, far, angle;
 		boolean light; int amb, dirI, lx, ly, lz;
 		boolean toon, semi; int thr, high, low;
-		int texIdx;
+		int texIdx; Texture sphere;
 	}
 
 	/** One prepared draw call (model arrays + rasteriser parameters). */
 	private static final class Item {
-		int[] ip = new int[64]; float[] fp = new float[24];
+		int[] ip = new int[64]; float[] fp = new float[32];
 		float[] sv, sn, uv; int[] tri, tflag, tcol, tpat;
-		Object[] ta = new Object[16], to = new Object[16];
+		Object[] ta = new Object[16], to = new Object[16]; Texture sphere;
 	}
 
 	public Graphics3D() {}
@@ -122,7 +122,7 @@ public class Graphics3D {
 		else if (v.proj == COMMAND_PERSPECTIVE_WH) { v.near = l.near; v.far = l.far; v.pw = l.perspectiveWidth; v.ph = l.perspectiveHeight; }
 		Light li = e.light;
 		if (li != null) { v.light = true; v.amb = li.ambIntensity; v.dirI = li.dirIntensity; v.lx = li.direction.x; v.ly = li.direction.y; v.lz = li.direction.z; }
-		v.semi = e.isTransparency;
+		v.semi = e.isTransparency; v.sphere = e.texture;
 		if (e.shading == Effect3D.TOON_SHADING) { v.toon = true; v.thr = e.toonThreshold; v.high = e.toonHigh; v.low = e.toonLow; }
 		return v;
 	}
@@ -133,6 +133,7 @@ public class Graphics3D {
 		for (int i = 0; i < ip.length; i++) ip[i] = 0;
 		ip[0] = pw; ip[1] = ph; ip[2] = clip[0]; ip[3] = clip[1]; ip[4] = clip[2]; ip[5] = clip[3];
 		ip[7] = v.light ? 1 : 0; ip[8] = v.toon ? 1 : 0; ip[9] = v.thr; ip[10] = v.high; ip[11] = v.low; ip[14] = v.semi ? 1 : 0;
+		it.sphere = v.sphere;
 		AffineTrans a = v.view;
 		fp[0] = a.m00 / 4096f; fp[1] = a.m01 / 4096f; fp[2] = a.m02 / 4096f; fp[3] = a.m03;
 		fp[4] = a.m10 / 4096f; fp[5] = a.m11 / 4096f; fp[6] = a.m12 / 4096f; fp[7] = a.m13;
@@ -164,13 +165,14 @@ public class Graphics3D {
 	private void texSlots(Item it, Texture[] t, int sel) {
 		int[] ip = it.ip;
 		for (int i = 0; i < 16; i++) { it.ta[i] = null; it.to[i] = null; ip[48 + i] = -1; }
-		if (t == null) return;
-		int n = Math.min(16, t.length);
+		if (t == null) { if (it.sphere != null) { it.to[15] = it.sphere.pxO; ip[31] = it.sphere.w; ip[47] = it.sphere.h; ip[17] = 1; } return; }
+		int n = Math.min(15, t.length);
 		for (int i = 0; i < n; i++) {
 			Texture x = t[i];
 			if (x == null) continue;
 			it.ta[i] = x.pxA; it.to[i] = x.pxO; ip[16 + i] = x.w; ip[32 + i] = x.h;
 		}
+		if (it.sphere != null) { it.to[15] = it.sphere.pxO; ip[31] = it.sphere.w; ip[47] = it.sphere.h; ip[17] = 1; }
 		for (int f = 0; f < 16; f++) ip[48 + f] = sel >= 0 ? (sel < n ? sel : -1) : (f < n ? f : -1);
 	}
 
@@ -230,7 +232,7 @@ public class Graphics3D {
 			switch (cmd & 0xFF000000) {
 				case COMMAND_AFFINE_INDEX: { int n = cmd & 0xFFFFFF; if (v.affines != null && n < v.affines.length) v.view = v.affines[n]; break; }
 				case COMMAND_AMBIENT_LIGHT: v.amb = c[i++]; break;
-				case COMMAND_ATTRIBUTE: { int at = cmd & 0xFFFFFF; v.light = (at & ENV_ATTR_LIGHTING) != 0; v.toon = (at & ENV_ATTR_TOON_SHADING) != 0; v.semi = (at & ENV_ATTR_SEMI_TRANSPARENT) != 0; break; }
+				case COMMAND_ATTRIBUTE: { int at = cmd & 0xFFFFFF; v.light = (at & ENV_ATTR_LIGHTING) != 0; v.toon = (at & ENV_ATTR_TOON_SHADING) != 0; v.semi = (at & ENV_ATTR_SEMI_TRANSPARENT) != 0; if ((at & ENV_ATTR_SPHERE_MAP) == 0) v.sphere = null; break; }
 				case COMMAND_CENTER: v.cx = c[i++]; v.cy = c[i++]; break;
 				case COMMAND_CLIP: i += 4; break;
 				case COMMAND_DIRECTION_LIGHT: v.lx = c[i++]; v.ly = c[i++]; v.lz = c[i++]; v.dirI = c[i++]; break;
@@ -267,6 +269,7 @@ public class Graphics3D {
 	/** Builds a draw item from a triangle/quad primitive command; other primitive types are ignored. */
 	private Item prim(Env v, Texture tex, int cmd, int[] vc, int vo, int[] nm, int no, int[] tc, int to, int[] col, int co) {
 		int type = cmd & 0x7000000, num = cmd >> 16 & 0xFF;
+		if (type == PRIMITVE_POINTS || type == PRIMITVE_LINES || type == PRIMITVE_POINT_SPRITES) return screenPrim(v, tex, cmd, vc, vo, tc, to, col, co);
 		if (type != PRIMITVE_TRIANGLES && type != PRIMITVE_QUADS) return null;
 		int per = type == PRIMITVE_QUADS ? 4 : 3, ntri = type == PRIMITVE_QUADS ? num * 2 : num;
 		int nvt = num * per;
@@ -310,11 +313,99 @@ public class Graphics3D {
 		return it;
 	}
 
+
+	/** Points, lines and point sprites: projected here, then drawn as screen-space quads. */
+	private Item screenPrim(Env v, Texture tex, int cmd, int[] vc, int vo, int[] tc, int to, int[] col, int co) {
+		int type = cmd & 0x7000000, num = cmd >> 16 & 0xFF;
+		boolean spr = type == PRIMITVE_POINT_SPRITES;
+		int cmode = cmd & 0xC00, pmode = cmd & 0x3000;
+		if (spr && (tex == null || pmode == 0)) return null;
+		if (!spr && cmode == 0) return null;
+		v = cloneEnv(v); v.light = false;
+		Item it = new Item(); setup(it, v);
+		float[] f = it.fp;
+		boolean persp = f[12] != 0; float near = f[17], far = f[18];
+		float[] sv = new float[num * 12], uv = new float[num * 12];
+		int[] tri = new int[num * 6], tflag = new int[num * 2], tcol = new int[num * 2], tpat = new int[num * 2];
+		int per = type == PRIMITVE_LINES ? 2 : 1;
+		float[] pp = new float[6];
+		float w0 = 0, h0 = 0, ang = 0, tx0 = 0, ty0 = 0, tx1 = 0, ty1 = 0; int sflag = 0;
+		int tp = to;
+		for (int p = 0; p < num; p++) {
+			boolean ok = true;
+			for (int k = 0; k < per; k++) {
+				int i = vo + (p * per + k) * 3;
+				float x = vc[i], y = vc[i + 1], z = vc[i + 2];
+				float xv = f[0] * x + f[1] * y + f[2] * z + f[3], yv = f[4] * x + f[5] * y + f[6] * z + f[7], zv = f[8] * x + f[9] * y + f[10] * z + f[11];
+				if (persp && zv < near) ok = false;
+				float d = persp ? (zv > 0.001f ? zv : 0.001f) : 1f;
+				pp[k * 3] = f[15] + xv * f[13] / d; pp[k * 3 + 1] = f[16] + yv * f[14] / d; pp[k * 3 + 2] = zv;
+			}
+			float[] q = new float[8]; float[] u = new float[8];
+			if (spr) {
+				if (pmode != PDATA_POINT_SPRITE_PARAMS_PER_CMD || p == 0) {
+					w0 = tc[tp++]; h0 = tc[tp++]; ang = tc[tp++]; tx0 = tc[tp++]; ty0 = tc[tp++]; tx1 = tc[tp++] - 1; ty1 = tc[tp++] - 1; sflag = tc[tp++];
+				}
+				float zv = pp[2], d = persp ? (zv > 0.001f ? zv : 0.001f) : 1f;
+				float hw = w0 * 0.5f, hh = h0 * 0.5f;
+				switch (sflag & 3) {
+					case 0: hw *= f[13] / d; hh *= f[14] / d; break;                      // local size, perspective
+					case 1: if (persp) { hw *= near / d; hh *= near / d; } break;          // pixel size, perspective
+					case 2: if (persp) { hw *= f[13] / near; hh *= f[14] / near; } else { hw *= f[13]; hh *= f[14]; } break; // local size, no perspective
+					default: break;                                                          // pixel size, no perspective
+				}
+				double a = ang * Math.PI / 2048.0; float sn = (float) Math.sin(a), cs = (float) Math.cos(a);
+				float[] cx = {-hw, -hw, hw, hw}, cy = {hh, -hh, hh, -hh};
+				// corner order: (-,+) (-,-) (+,+) (+,-)  ->  A B C D
+				float[] su = {tx0, tx0, tx1, tx1}, sv2 = {ty1, ty0, ty1, ty0};
+				for (int k = 0; k < 4; k++) {
+					q[k * 2] = pp[0] + cx[k] * cs - cy[k] * sn; q[k * 2 + 1] = pp[1] + cx[k] * sn + cy[k] * cs;
+					u[k * 2] = su[k]; u[k * 2 + 1] = sv2[k];
+				}
+			} else if (type == PRIMITVE_POINTS) {
+				float cx = (float) Math.floor(pp[0]) + 0.5f, cy = (float) Math.floor(pp[1]) + 0.5f;
+				q[0] = cx - 0.5f; q[1] = cy - 0.5f; q[2] = cx + 0.5f; q[3] = cy - 0.5f; q[4] = cx - 0.5f; q[5] = cy + 0.5f; q[6] = cx + 0.5f; q[7] = cy + 0.5f;
+			} else {
+				float dx = pp[3] - pp[0], dy = pp[4] - pp[1], l = (float) Math.sqrt(dx * dx + dy * dy);
+				float nx, ny;
+				if (l < 0.001f) { nx = 0.5f; ny = 0f; dx = 0f; dy = 0.5f; } else { nx = -dy / l * 0.5f; ny = dx / l * 0.5f; }
+				q[0] = pp[0] + nx; q[1] = pp[1] + ny; q[2] = pp[0] - nx; q[3] = pp[1] - ny; q[4] = pp[3] + nx; q[5] = pp[4] + ny; q[6] = pp[3] - nx; q[7] = pp[4] - ny;
+			}
+			float z0 = pp[2], z1 = per == 2 ? pp[5] : pp[2];
+			for (int k = 0; k < 4; k++) {
+				sv[p * 12 + k * 3] = q[k * 2]; sv[p * 12 + k * 3 + 1] = q[k * 2 + 1]; sv[p * 12 + k * 3 + 2] = (!spr && per == 2 && k >= 2) ? z1 : z0;
+				uv[p * 12 + k * 2] = u[k * 2]; uv[p * 12 + k * 2 + 1] = u[k * 2 + 1];
+			}
+			int b = p * 4;
+			int[] ord = {0, 1, 2, 2, 1, 3};
+			for (int k = 0; k < 6; k++) tri[p * 6 + k] = ok ? b + ord[k] : 0;
+			int fl = 8 | (cmd & 0x60) >> 4;
+			if (spr) { if ((cmd & PATTR_COLORKEY) != 0) fl |= 1; }
+			else {
+				fl |= 64;
+				tcol[p * 2] = tcol[p * 2 + 1] = (cmode == PDATA_COLOR_PER_COMMAND ? col[co] : col[co + p]) & 0xFFFFFF;
+			}
+			tflag[p * 2] = tflag[p * 2 + 1] = fl;
+		}
+		// uvs were stored per corner (4 per prim); expand to per-triangle-vertex layout
+		float[] uv2 = new float[num * 12];
+		int[] ord = {0, 1, 2, 2, 1, 3};
+		for (int p = 0; p < num; p++) for (int k = 0; k < 6; k++) { uv2[p * 12 + k * 2] = uv[p * 12 + ord[k] * 2]; uv2[p * 12 + k * 2 + 1] = uv[p * 12 + ord[k] * 2 + 1]; }
+		// switch to screen-space parameters
+		for (int i = 0; i < 12; i++) f[i] = 0; f[0] = f[5] = f[10] = 1;
+		f[12] = 0; f[13] = f[14] = 1; f[15] = f[16] = 0; f[24] = persp ? 1 : 0;
+		it.ip[7] = 0; it.ip[8] = 0;
+		it.sv = sv; it.sn = null; it.uv = uv2; it.tri = tri; it.tflag = tflag; it.tcol = tcol; it.tpat = tpat;
+		it.ip[12] = num * 2; it.ip[13] = 0;
+		texSlots(it, spr ? new Texture[] {tex} : null, 0);
+		return it;
+	}
+
 	private static Env cloneEnv(Env e) {
 		Env v = new Env();
 		v.affines = e.affines; v.view = e.view; v.cx = e.cx; v.cy = e.cy; v.proj = e.proj; v.sx = e.sx; v.sy = e.sy; v.pw = e.pw; v.ph = e.ph;
 		v.near = e.near; v.far = e.far; v.angle = e.angle; v.light = e.light; v.amb = e.amb; v.dirI = e.dirI; v.lx = e.lx; v.ly = e.ly; v.lz = e.lz;
-		v.toon = e.toon; v.semi = e.semi; v.thr = e.thr; v.high = e.high; v.low = e.low; v.texIdx = e.texIdx;
+		v.toon = e.toon; v.semi = e.semi; v.thr = e.thr; v.high = e.high; v.low = e.low; v.texIdx = e.texIdx; v.sphere = e.sphere;
 		return v;
 	}
 }

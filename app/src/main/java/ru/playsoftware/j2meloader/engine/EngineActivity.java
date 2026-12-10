@@ -49,6 +49,14 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	private volatile boolean surfaceReady;
 	private volatile float speed = 1f;
 	private volatile int budgetMs = 14;
+	private volatile boolean autoBudget = true, rewindOn = true;
+	private volatile int cpuMode = 1;
+	private int appliedCpu = -1;
+	private float autoMs = 14f;
+	private Thread presenter;
+	private final Object presentLock = new Object();
+	private boolean presentPending;
+	private int lastGrabbed;
 	private volatile long handle;
 	private Thread loop;
 	private EngineHost host;
@@ -147,6 +155,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				runOnUiThread(this::finish);
 				return;
 			}
+			startPresenter();
 			long last = System.nanoTime();
 			long rewindAcc = 0;
 			int lastFrames = -1;
@@ -156,26 +165,35 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				last = now;
 				Runnable r;
 				while ((r = tasks.poll()) != null) r.run();
+				applyCpuMode();
 				if (!paused) {
 					int frames = NativeEngine.nFrame(handle, Math.max(1, (int) (dt * speed)), budgetMs * 1000);
 					rewindAcc += dt;
 					if (rewindAcc >= 500) {
 						rewindAcc = 0;
-						NativeEngine.nRewindPush(handle);
+						if (rewindOn) NativeEngine.nRewindPush(handle);
 					}
 					if (frames != lastFrames) {
 						lastFrames = frames;
-						grabFrame();
+						if (cpuMode < 2 || (++lastGrabbed & 1) == 0) {
+							grabFrame();
+							requestDraw();
+						}
 					}
-					drawFrame();
+					if (cpuMode == 0) drawFrame();
 					if (NativeEngine.nExited(handle)) {
 						runOnUiThread(this::finish);
 						break;
 					}
 				} else {
-					drawFrame();
+					if (cpuMode == 0) drawFrame(); else requestDraw();
 				}
 				long spent = (System.nanoTime() - now) / 1_000_000L;
+				if (autoBudget && !paused) {
+					// adapt the interpreter budget to the game: CPU-bound -> give it more, idle -> back off
+					if (spent >= budgetMs * 0.85f) autoMs = Math.min(60f, autoMs + 2f); else if (spent < budgetMs * 0.5f) autoMs = Math.max(10f, autoMs - 0.5f);
+					budgetMs = Math.round(autoMs);
+				}
 				if (spent < 16 && budgetMs <= 14) Thread.sleep(16 - spent);
 				else if (spent < 4) Thread.sleep(4 - spent);
 			}
@@ -183,10 +201,51 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 			Log.e(TAG, "engine loop failed", t);
 			toastUi("Engine error: " + t);
 		} finally {
+			stopPresenter();
 			long h = handle;
 			handle = 0;
 			if (h != 0) NativeEngine.nDestroy(h);
 			host.releaseAll();
+		}
+	}
+
+	private void applyCpuMode() {
+		int m = cpuMode;
+		if (m == appliedCpu) return;
+		appliedCpu = m;
+		try {
+			android.os.Process.setThreadPriority(m >= 1 ? android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY : android.os.Process.THREAD_PRIORITY_DEFAULT);
+		} catch (Throwable ignored) { }
+	}
+
+	private void requestDraw() {
+		synchronized (presentLock) {
+			presentPending = true;
+			presentLock.notifyAll();
+		}
+	}
+
+	private void startPresenter() {
+		presenter = new Thread(() -> {
+			while (running) {
+				synchronized (presentLock) {
+					if (!presentPending) {
+						try { presentLock.wait(100); } catch (InterruptedException e) { return; }
+					}
+					presentPending = false;
+				}
+				if (cpuMode != 0) drawFrame();
+			}
+		}, "J2ME-Present");
+		presenter.start();
+	}
+
+	private void stopPresenter() {
+		running = false;
+		requestDraw();
+		Thread p = presenter;
+		if (p != null) {
+			try { p.join(500); } catch (InterruptedException ignored) { }
 		}
 	}
 
@@ -371,6 +430,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 
 	// ---- actions ---------------------------------------------------------------------------
 	private void rewind(int steps) {
+		if (!rewindOn) { toastUi("Rewind dimatikan (aktifkan di Pengaturan)"); return; }
 		tasks.add(() -> {
 			if (handle != 0 && NativeEngine.nRewindPop(handle, steps)) {
 				NativeEngine.nFrame(handle, 1, 12000);
@@ -401,7 +461,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	}
 
 	private void applySettings(EngineSettings s) {
-		speed = s.speed; budgetMs = s.budget;
+		speed = s.speed; autoBudget = s.budget == 0; if (!autoBudget) budgetMs = s.budget;
+		rewindOn = s.rewind != 0; cpuMode = s.cpu;
 		NativeEngine.nSetRender3d(s.render3d);
 		controls.setScaleMode(s.scale);
 	}

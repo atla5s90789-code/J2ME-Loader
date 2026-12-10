@@ -18,9 +18,11 @@ public final class EngineSettings {
 	public static final String[] SCALE_NAMES = {"Jaga rasio (fit)", "Regangkan (stretch)"};
 	public static final int[] BUDGETS = {8, 14, 20, 30, 45, 70};
 	public static final float[] SPEEDS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f};
+	public static final String[] REWIND_NAMES = {"Mati (lebih ringan)", "Aktif"};
+	public static final String[] CPU_NAMES = {"Normal", "Tinggi (prioritas thread + render terpisah)", "Maks (tinggi + lewati sebagian frame tampilan)"};
 	public static final String[] R3D_NAMES = {"100% (tajam)", "50% (ringan)", "33% (paling ringan)"};
 
-	public int w = 240, h = 320, scale = 0, budget = 14, render3d = 1;
+	public int w = 240, h = 320, scale = 0, budget = 0, render3d = 1, rewind = 1, cpu = 1;   // budget 0 = automatic
 	public float speed = 1f;
 	public String layout = "";
 	private final SharedPreferences sp;
@@ -28,13 +30,13 @@ public final class EngineSettings {
 	public EngineSettings(Context c, String appPath) {
 		sp = c.getSharedPreferences("engine_" + Integer.toHexString(String.valueOf(appPath).hashCode()), Context.MODE_PRIVATE);
 		w = sp.getInt("w", 240); h = sp.getInt("h", 320); scale = sp.getInt("scale", 0);
-		budget = sp.getInt("budget", 14); render3d = sp.getInt("r3d", 1); speed = sp.getFloat("speed", 1f);
+		budget = sp.getInt("budget", 0); rewind = sp.getInt("rewind", 1); cpu = sp.getInt("cpu", 1); render3d = sp.getInt("r3d", 1); speed = sp.getFloat("speed", 1f);
 		layout = sp.getString("layout", "");
 	}
 
 	public void save() {
 		sp.edit().putInt("w", w).putInt("h", h).putInt("scale", scale).putInt("budget", budget)
-				.putInt("r3d", render3d).putFloat("speed", speed).putString("layout", layout).apply();
+				.putInt("r3d", render3d).putInt("rewind", rewind).putInt("cpu", cpu).putFloat("speed", speed).putString("layout", layout).apply();
 	}
 
 	private static int indexOf(int[] a, int v, int def) { for (int i = 0; i < a.length; i++) if (a[i] == v) return i; return def; }
@@ -66,9 +68,12 @@ public final class EngineSettings {
 		String[] sp = new String[SPEEDS.length]; int spIdx = 2;
 		for (int i = 0; i < SPEEDS.length; i++) { sp[i] = SPEEDS[i] + "x"; if (SPEEDS[i] == s.speed) spIdx = i; }
 		Spinner speed = row(c, root, "Kecepatan game", sp, spIdx);
-		String[] bd = new String[BUDGETS.length];
-		for (int i = 0; i < BUDGETS.length; i++) bd[i] = BUDGETS[i] + " ms per frame" + (BUDGETS[i] == 14 ? " (normal)" : "");
-		Spinner budget = row(c, root, "Jatah CPU interpreter (lebih besar = lebih cepat, lebih boros)", bd, indexOf(BUDGETS, s.budget, 1));
+		String[] bd = new String[BUDGETS.length + 1];
+		bd[0] = "Otomatis (menyesuaikan game)";
+		for (int i = 0; i < BUDGETS.length; i++) bd[i + 1] = BUDGETS[i] + " ms per frame" + (BUDGETS[i] == 14 ? " (normal)" : "");
+		Spinner budget = row(c, root, "Jatah CPU interpreter (lebih besar = lebih cepat, lebih boros)", bd, s.budget == 0 ? 0 : indexOf(BUDGETS, s.budget, 1) + 1);
+		Spinner cpu = row(c, root, "Optimasi CPU (selain interpreter)", CPU_NAMES, Math.max(0, Math.min(2, s.cpu)));
+		Spinner rewind = row(c, root, "Rewind (mundur waktu)", REWIND_NAMES, s.rewind == 0 ? 0 : 1);
 		Spinner r3d = row(c, root, "Resolusi 3D (untuk game 3D)", R3D_NAMES, Math.max(0, Math.min(2, s.render3d - 1)));
 		EngineTheme.builder(c)
 				.setTitle(title != null ? title : "Pengaturan engine")
@@ -79,7 +84,10 @@ public final class EngineSettings {
 					s.w = SIZES[si][0]; s.h = SIZES[si][1];
 					s.scale = scale.getSelectedItemPosition();
 					s.speed = SPEEDS[speed.getSelectedItemPosition()];
-					s.budget = BUDGETS[budget.getSelectedItemPosition()];
+					int bi = budget.getSelectedItemPosition();
+					s.budget = bi == 0 ? 0 : BUDGETS[bi - 1];
+					s.cpu = cpu.getSelectedItemPosition();
+					s.rewind = rewind.getSelectedItemPosition();
 					s.render3d = r3d.getSelectedItemPosition() + 1;
 					s.save();
 					done.onDone(s, oldW != s.w || oldH != s.h);

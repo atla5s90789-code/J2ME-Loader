@@ -418,6 +418,7 @@ bool VM::execute(Thread& t, u4 budget) {
 				RELOAD(); break;
 			}
 			// native finished
+			if (t.nframes == nf && t.retry && !t.exc) { t.retry = 0; pc = opPc; SAVE(); return true; }  // native asks to be re-run later (time slice)
 			if (t.nframes != nf) { if (t.retry) { t.retry = 0; t.frames[nf - 1].pc = opPc; } RELOAD(); break; }
 			t.sp = argBase + callee->retSlots;
 			S = t.stack + t.sp;
@@ -460,7 +461,7 @@ bool VM::execute(Thread& t, u4 budget) {
 		case 0xbf: {  // athrow
 			Ref e = POP();
 			if (!e) THROWN("java/lang/NullPointerException", nullptr);
-			pc = opPc; SAVE(); t.exc = e; goto handle_exc;
+			pc = opPc; SAVE(); t.exc = e; logThrown(t, e); goto handle_exc;
 		}
 		case 0xc0: case 0xc1: {  // checkcast / instanceof
 			Class* c = resolveClass(cls, RD2(pc)); pc += 2;

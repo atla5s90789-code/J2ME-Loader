@@ -93,11 +93,13 @@ int main(int argc, char** argv) {
 			events.push_back({ty, cd, 0}); keyPos = e == std::string::npos ? keyScript.size() : e + 1;
 		}
 	};
+	std::map<int, std::map<std::string, int>> prof;
 	auto runAll = [&](int from) {
 		for (int step = from; step < 100000; step++) {
 			feedKeys();
 			if ((int)vm->now >= maxMs) break;
 			vm->run(200000);
+			if (getenv("PROFILE")) for (int ti = 0; ti < MAX_THREADS; ti++) { Thread& th = vm->threads[ti]; if (th.state == 0 || th.nframes == 0) continue; Method* m = vm->methodsById[th.frames[th.nframes - 1].method]; prof[ti][m->cls->name + "." + m->name + m->desc + " pc=" + std::to_string(th.frames[th.nframes - 1].pc / 16 * 16)]++; }
 			if (!vm->hasRunnable()) {
 				u4 w;
 				if (vm->nextWake(w)) { vm->now = std::max(w, vm->now + 1); continue; }
@@ -147,6 +149,7 @@ int main(int argc, char** argv) {
 	}
 	{ auto t0 = std::chrono::steady_clock::now(); std::vector<u1> raw; vm->captureRaw(raw); auto t1 = std::chrono::steady_clock::now(); Rewind rw; rw.push(*vm); auto t2 = std::chrono::steady_clock::now();
 	  fprintf(stderr, "heapTop=%u used=%u raw=%zu capture=%lldus rewindPush=%lldus\n", vm->heapTop, vm->usedBytes, raw.size(), (long long)std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count(), (long long)std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count()); }
+	for (auto& tp : prof) { std::vector<std::pair<int, std::string>> v; for (auto& kv : tp.second) v.push_back({kv.second, kv.first}); std::sort(v.rbegin(), v.rend()); fprintf(stderr, "thread %d top:\n", tp.first); for (size_t i = 0; i < v.size() && i < 8; i++) fprintf(stderr, "  %5d %s\n", v[i].first, v[i].second.c_str()); }
 	fprintf(stderr, "done: instr=%llu now=%u used=%u\n", (unsigned long long)vm->instrCount, vm->now, vm->usedBytes);
 	return 0;
 }

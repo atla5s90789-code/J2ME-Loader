@@ -13,7 +13,9 @@ LOCAL_SRC_FILES := engine_jni.cpp \
 	../../../../../engine/src/m3g.cpp \
 	../../../../../engine/src/png.cpp \
 	../../../../../engine/src/snapshot.cpp \
-	../../../../../engine/src/extras.cpp
+	../../../../../engine/src/extras.cpp \
+	../../../../../engine/src/arm.cpp \
+	../../../../../engine/src/arm_core.cpp
 LOCAL_C_INCLUDES := $(ENGINE)/include
 LOCAL_CPPFLAGS += -std=c++17 -O2 -fexceptions
 LOCAL_LDFLAGS += -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384

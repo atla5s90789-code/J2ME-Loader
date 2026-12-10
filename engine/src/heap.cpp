@@ -1,5 +1,7 @@
 #include "vm.h"
 #include <cstdlib>
+#include <map>
+#include <string>
 
 namespace jvm {
 
@@ -17,6 +19,7 @@ bool VM::init(u4 arenaBytes) {
 	heapTop = heapStart;
 	startBits.assign(memSize / 64 + 8, 0);
 	registerCoreNatives(*this);
+	registerArmNatives(*this);
 	return true;
 }
 
@@ -221,6 +224,21 @@ std::string VM::traceOf(Thread& t, bool skipInit) {
 	return out;
 }
 
+void VM::logThrown(Thread& t, Ref e) {
+	if (!e) return;
+	static std::map<std::string, int> seen;
+	Class* c = classes[hdr(e)->cls];
+	std::string m;
+	Ref ms = *fieldPtr(e, thrMsgSlot);
+	if (ms) m = stringToUtf8(ms);
+	std::string where = t.nframes ? traceOf(t, false) : std::string();
+	if (where.size() > 300) where.resize(300);
+	std::string key = c->name + "|" + m + "|" + where;
+	int& n = seen[key];
+	if (++n > 3 || seen.size() > 2000) return;
+	log(2, "exception %s: %s\n  at %s%s", c->name.c_str(), m.c_str(), where.c_str(), n == 3 ? "  (further repeats hidden)" : "");
+}
+
 void VM::throwNew(Thread& t, const char* cls, const char* msg) {
 	Class* c = findClass(cls);
 	if (!c) c = cThrowable;
@@ -239,6 +257,7 @@ void VM::throwNew(Thread& t, const char* cls, const char* msg) {
 		*fieldPtr(e, thrTraceSlot) = ts;
 	}
 	t.exc = e;
+	logThrown(t, e);
 }
 
 }  // namespace jvm

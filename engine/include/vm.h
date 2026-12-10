@@ -232,6 +232,7 @@ struct VM {
 
 	// logging
 	void log(int level, const char* fmt, ...);
+	void logThrown(Thread& t, Ref e);
 
 	// classes
 	Class* findClass(const std::string& name);       // loads on demand, null if missing
@@ -295,6 +296,7 @@ struct VM {
 
 
 void registerCoreNatives(VM& vm);
+void registerArmNatives(VM& vm);
 void registerMidpNatives(VM& vm);
 bool decodePng(const u1* d, size_t n, int& w, int& h, std::vector<u4>& argb);
 

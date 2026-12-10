@@ -36,6 +36,9 @@ struct Engine {
 	JNIEnv* env = nullptr;   // valid during a native call (all callbacks are synchronous)
 	jmethodID mGlyph, mDecode, mEncode, mLog, mAOpen, mAPlay, mAStop, mAClose, mAVol, mAPlaying;
 	bool started = false;
+	// memory search
+	int msize = 4; std::vector<u4> maddr; std::vector<i4> mprev;
+	struct Freeze { u4 addr; int size; i4 val; }; std::vector<Freeze> freezes;
 	std::unordered_map<u4, Glyph> glyphCache; std::unordered_set<u4> glyphMiss;
 	~Engine() {}
 };
@@ -76,6 +79,17 @@ jstring jstr(JNIEnv* env, const std::string& s) { return env->NewStringUTF(s.c_s
 
 extern "C" {
 
+
+static i4 memRead(VM& vm, u4 a, int size) {
+	if (a + size > vm.memSize) return 0;
+	if (size == 1) return *(int8_t*)(vm.mem + a);
+	if (size == 2) return *(int16_t*)(vm.mem + a);
+	return *(i4*)(vm.mem + a);
+}
+static void memWrite(VM& vm, u4 a, int size, i4 v) {
+	if (a + size > vm.memSize) return;
+	if (size == 1) *(int8_t*)(vm.mem + a) = (int8_t)v; else if (size == 2) *(int16_t*)(vm.mem + a) = (int16_t)v; else *(i4*)(vm.mem + a) = v;
+}
 #define FN(ret, name) JNIEXPORT ret JNICALL Java_ru_playsoftware_j2meloader_engine_NativeEngine_##name
 
 FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmidlet, jstring jdata, jint w, jint h, jobject host) {
@@ -226,6 +240,7 @@ FN(jint, nFrame)(JNIEnv* env, jclass, jlong h, jint dtMs, jint budgetUs) {
 	Engine* e = (Engine*)(intptr_t)h; if (!e) return 0;
 	e->env = env; VM& vm = e->vm;
 	auto t0 = std::chrono::steady_clock::now();
+	for (auto& f : e->freezes) memWrite(vm, f.addr, f.size, f.val);
 	u4 target = vm.now + (u4)dtMs;
 	while (vm.now < target && !vm.exitRequested) {
 		u4 step = std::min<u4>(8, target - vm.now);
@@ -302,6 +317,47 @@ FN(jboolean, nLoad)(JNIEnv* env, jclass, jlong h, jstring jpath) {
 	}
 	return r;
 }
+
+FN(jint, nMemFirst)(JNIEnv*, jclass, jlong h, jint size, jboolean unknown, jint value) {
+	Engine* e = (Engine*)(intptr_t)h; if (!e) return 0;
+	VM& vm = e->vm; e->msize = size; e->maddr.clear(); e->mprev.clear();
+	auto range = [&](u4 lo, u4 hi) {
+		lo = (lo + size - 1) / size * size;
+		for (u4 a = lo; a + size <= hi && e->maddr.size() < 3000000; a += size) {
+			i4 v = memRead(vm, a, size);
+			if (unknown || v == value) { e->maddr.push_back(a); e->mprev.push_back(v); }
+		}
+	};
+	range(16, vm.staticTop); range(vm.heapStart, vm.heapTop);
+	return (jint)e->maddr.size();
+}
+FN(jint, nMemNext)(JNIEnv*, jclass, jlong h, jint mode, jint value) {
+	Engine* e = (Engine*)(intptr_t)h; if (!e) return 0;
+	VM& vm = e->vm; size_t o = 0;
+	for (size_t i = 0; i < e->maddr.size(); i++) {
+		i4 v = memRead(vm, e->maddr[i], e->msize), p = e->mprev[i]; bool keep;
+		switch (mode) { case 0: keep = v == value; break; case 1: keep = v != p; break; case 2: keep = v == p; break; case 3: keep = v > p; break; default: keep = v < p; break; }
+		if (keep) { e->maddr[o] = e->maddr[i]; e->mprev[o] = v; o++; }
+	}
+	e->maddr.resize(o); e->mprev.resize(o);
+	return (jint)o;
+}
+FN(jintArray, nMemGet)(JNIEnv* env, jclass, jlong h, jint max) {
+	Engine* e = (Engine*)(intptr_t)h; if (!e) return nullptr;
+	int n = (int)std::min<size_t>(e->maddr.size(), (size_t)max);
+	std::vector<jint> out((size_t)n * 2);
+	for (int i = 0; i < n; i++) { out[i * 2] = (jint)e->maddr[i]; out[i * 2 + 1] = memRead(e->vm, e->maddr[i], e->msize); }
+	jintArray r = env->NewIntArray(n * 2); env->SetIntArrayRegion(r, 0, n * 2, out.data()); return r;
+}
+FN(void, nMemSet)(JNIEnv*, jclass, jlong h, jint addr, jint size, jint value) {
+	Engine* e = (Engine*)(intptr_t)h; if (e) memWrite(e->vm, (u4)addr, size, value);
+}
+FN(void, nMemFreeze)(JNIEnv*, jclass, jlong h, jint addr, jint size, jint value, jboolean on) {
+	Engine* e = (Engine*)(intptr_t)h; if (!e) return;
+	for (size_t i = 0; i < e->freezes.size(); i++) if (e->freezes[i].addr == (u4)addr) { e->freezes.erase(e->freezes.begin() + i); break; }
+	if (on) e->freezes.push_back({(u4)addr, size, value});
+}
+FN(jint, nMemFrozen)(JNIEnv*, jclass, jlong h) { Engine* e = (Engine*)(intptr_t)h; return e ? (jint)e->freezes.size() : 0; }
 FN(void, nRewindPush)(JNIEnv* env, jclass, jlong h) { Engine* e = (Engine*)(intptr_t)h; if (e) { e->env = env; e->rewind.push(e->vm); e->env = nullptr; } }
 FN(jboolean, nRewindPop)(JNIEnv* env, jclass, jlong h, jint steps) {
 	Engine* e = (Engine*)(intptr_t)h; if (!e) return JNI_FALSE;

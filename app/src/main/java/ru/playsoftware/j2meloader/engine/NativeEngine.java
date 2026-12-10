@@ -34,5 +34,12 @@ public final class NativeEngine {
 	public static native int nRewindSize(long h);
 	public static native void nSetRender3d(int div);
 
+	public static native int nMemFirst(long h, int size, boolean unknown, int value);
+	public static native int nMemNext(long h, int mode, int value);
+	public static native int[] nMemGet(long h, int max);
+	public static native void nMemSet(long h, int addr, int size, int value);
+	public static native void nMemFreeze(long h, int addr, int size, int value, boolean on);
+	public static native int nMemFrozen(long h);
+
 	public static native void nDestroy(long h);
 }

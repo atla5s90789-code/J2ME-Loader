@@ -22,17 +22,19 @@ public final class EngineSettings {
 
 	public int w = 240, h = 320, scale = 0, budget = 14, render3d = 1;
 	public float speed = 1f;
+	public String layout = "";
 	private final SharedPreferences sp;
 
 	public EngineSettings(Context c, String appPath) {
 		sp = c.getSharedPreferences("engine_" + Integer.toHexString(String.valueOf(appPath).hashCode()), Context.MODE_PRIVATE);
 		w = sp.getInt("w", 240); h = sp.getInt("h", 320); scale = sp.getInt("scale", 0);
 		budget = sp.getInt("budget", 14); render3d = sp.getInt("r3d", 1); speed = sp.getFloat("speed", 1f);
+		layout = sp.getString("layout", "");
 	}
 
 	public void save() {
 		sp.edit().putInt("w", w).putInt("h", h).putInt("scale", scale).putInt("budget", budget)
-				.putInt("r3d", render3d).putFloat("speed", speed).apply();
+				.putInt("r3d", render3d).putFloat("speed", speed).putString("layout", layout).apply();
 	}
 
 	private static int indexOf(int[] a, int v, int def) { for (int i = 0; i < a.length; i++) if (a[i] == v) return i; return def; }
@@ -68,7 +70,7 @@ public final class EngineSettings {
 		for (int i = 0; i < BUDGETS.length; i++) bd[i] = BUDGETS[i] + " ms per frame" + (BUDGETS[i] == 14 ? " (normal)" : "");
 		Spinner budget = row(c, root, "Jatah CPU interpreter (lebih besar = lebih cepat, lebih boros)", bd, indexOf(BUDGETS, s.budget, 1));
 		Spinner r3d = row(c, root, "Resolusi 3D (untuk game 3D)", R3D_NAMES, Math.max(0, Math.min(2, s.render3d - 1)));
-		new AlertDialog.Builder(c)
+		EngineTheme.builder(c)
 				.setTitle(title != null ? title : "Pengaturan engine")
 				.setView(root)
 				.setPositiveButton(beforeLaunch ? "Mulai" : "Terapkan", (d, wch) -> {

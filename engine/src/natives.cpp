@@ -64,6 +64,13 @@ static void wakeWaiters(VM& vm, Ref obj, bool all) {
 void registerCoreNatives(VM& vm) {
 	// ---- Object
 	NAT("java/lang/Object.getClass()Ljava/lang/Class;", { a[0] = vm.mirrorOf(vm.classes[vm.hdr(a[0])->cls]); })
+	NAT("java/lang/Object.clone()Ljava/lang/Object;", {
+		Ref o = a[0]; Class* c = vm.classes[vm.hdr(o)->cls];
+		if (!c->isArray) { vm.throwNew(t, "java/lang/CloneNotSupportedException"); return; }
+		i4 n = vm.arrLen(o); Ref r = vm.allocArray(c, n);
+		if (!r) { vm.throwNew(t, "java/lang/OutOfMemoryError"); return; }
+		memcpy(vm.arrData(r), vm.arrData(o), (size_t)n * atypeSize(c->elemKind));
+		a[0] = r; })
 	NAT("java/lang/Object.hashCode()I", { a[0] = (a[0] >> 3) * 2654435761u >> 1; })
 	NAT("java/lang/Object.notify()V", {
 		Monitor* m = vm.findMonitor(a[0], false);

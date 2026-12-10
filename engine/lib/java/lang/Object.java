@@ -3,6 +3,8 @@ public class Object {
 	public Object() {}
 	public final native Class getClass();
 	public native int hashCode();
+	/** Arrays only (CLDC has no Object.clone; compiled code calls it on arrays). */
+	public native Object clone();
 	public boolean equals(Object o) { return this == o; }
 	public String toString() { return getClass().getName() + "@" + Integer.toHexString(hashCode()); }
 	public final native void notify();

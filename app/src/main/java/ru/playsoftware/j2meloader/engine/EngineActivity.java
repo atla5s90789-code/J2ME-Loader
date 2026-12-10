@@ -250,6 +250,66 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	}
 
 	@Override
+	public void onLayoutChanged(String layout) {
+		settings.layout = layout;
+		settings.save();
+	}
+
+	@Override
+	public void onEditDone() {
+		controls.setEditMode(false);
+		paused = false;
+	}
+
+	@Override
+	public void onEditButton(String id) {
+		java.util.ArrayList<String> items = new java.util.ArrayList<>();
+		items.add("Perbesar"); items.add("Perkecil");
+		boolean key = controls.isKeyButton(id);
+		if (key) items.add("Ubah fungsi tombol");
+		items.add("Reset tombol ini");
+		EngineTheme.builder(this).setTitle("Tombol " + id)
+				.setItems(items.toArray(new String[0]), (d, which) -> {
+					String it = items.get(which);
+					if (it.equals("Perbesar")) controls.scaleButton(id, 1.2f);
+					else if (it.equals("Perkecil")) controls.scaleButton(id, 1f / 1.2f);
+					else if (it.equals("Reset tombol ini")) controls.resetButton(id);
+					else pickKey(id);
+				}).show();
+	}
+
+	private static final String[] KEY_NAMES = {"Atas", "Bawah", "Kiri", "Kanan", "Tengah / OK", "Soft kiri", "Soft kanan",
+			"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "#"};
+	private static final int[] KEY_CODES = {-1, -2, -3, -4, -5, -6, -7, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 42, 35};
+
+	private void pickKey(String id) {
+		EngineTheme.builder(this).setTitle("Fungsi tombol " + id)
+				.setItems(KEY_NAMES, (d, which) -> controls.setButtonKey(id, KEY_CODES[which])).show();
+	}
+
+	private void startEdit() {
+		paused = true;
+		controls.setEditMode(true);
+	}
+
+	private void pickTheme() {
+		EngineTheme.builder(this).setTitle("Tema warna")
+				.setSingleChoiceItems(EngineTheme.NAMES, EngineTheme.id(this), (d, which) -> {
+					EngineTheme.setId(this, which);
+					controls.applyTheme();
+					d.dismiss();
+					paused = false;
+				})
+				.setOnCancelListener(d -> paused = false)
+				.show();
+	}
+
+	private void showMemory() {
+		paused = true;
+		MemorySearch.show(this, tasks, () -> handle, () -> paused = false);
+	}
+
+	@Override
 	public void onAction(int action) {
 		switch (action) {
 			case EngineControls.ACT_MENU:
@@ -288,7 +348,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	@Override
 	public boolean onKeyDown(int keyCode, KeyEvent event) {
 		if (keyCode == KeyEvent.KEYCODE_BACK) {
-			if (event.getRepeatCount() == 0) confirmExit();
+			if (controls.isEditMode()) onEditDone(); else if (event.getRepeatCount() == 0) confirmExit();
 			return true;
 		}
 		int k = mapKey(keyCode);
@@ -322,7 +382,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 
 	private void confirmExit() {
 		paused = true;
-		new AlertDialog.Builder(this)
+		EngineTheme.builder(this)
 				.setMessage("Exit game? Unsaved progress is lost.")
 				.setPositiveButton(android.R.string.ok, (d, w) -> finish())
 				.setNegativeButton(android.R.string.cancel, null)
@@ -350,6 +410,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		settings = new EngineSettings(this, appPath);
 		gameW = settings.w; gameH = settings.h;
 		controls.setGameSize(gameW, gameH);
+		controls.setLayout(settings.layout);
 		applySettings(settings);
 	}
 
@@ -365,8 +426,9 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	private void showMenu() {
 		paused = true;
 		String[] items = {"Save state", "Load state", "Rewind 5 s", "Rewind 15 s",
-				"Speed: " + speed + "x (tap = next, 0.5x-4x)", "Pengaturan layar & interpreter", "Live log", "Exit"};
-		new AlertDialog.Builder(this)
+				"Speed: " + speed + "x (tap = next, 0.5x-4x)", "Pengaturan layar & interpreter", "Live log", "Edit tombol",
+				"Pencarian memori (cheat)", "Tema warna", "Exit"};
+		EngineTheme.builder(this)
 				.setTitle(title != null ? title : "J2ME engine")
 				.setItems(items, (d, which) -> {
 					switch (which) {
@@ -377,7 +439,10 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 						case 4: nextSpeed(); break;
 						case 5: showSettings(); return;
 						case 6: toggleLog(); break;
-						case 7: finish(); break;
+						case 7: startEdit(); return;
+						case 8: showMemory(); return;
+						case 9: pickTheme(); return;
+						case 10: finish(); break;
 						default: break;
 					}
 					paused = false;
@@ -401,22 +466,13 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 			@Override
 			public void onSave(int slot) {
 				tasks.add(() -> saveSlot(slot));
-				paused = false;
 			}
 
 			@Override
 			public void onLoad(int slot) {
 				tasks.add(() -> loadSlot(slot));
-				paused = false;
 			}
-		});
-		// SaveStateDialog has no dismiss hook: resume when the window goes away
-		getWindow().getDecorView().postDelayed(new Runnable() {
-			@Override
-			public void run() {
-				paused = false;
-			}
-		}, 60_000);
+		}, () -> paused = false);
 	}
 
 	private void saveSlot(int slot) {

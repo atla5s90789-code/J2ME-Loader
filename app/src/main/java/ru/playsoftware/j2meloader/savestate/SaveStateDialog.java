@@ -20,6 +20,8 @@ import android.widget.Toast;
 
 import java.util.Date;
 
+import ru.playsoftware.j2meloader.engine.EngineTheme;
+
 /** Slot picker with screenshot thumbnails (tap = use slot, long-press = delete). */
 public final class SaveStateDialog {
 	public interface Callback {
@@ -32,9 +34,16 @@ public final class SaveStateDialog {
 	}
 
 	public static void show(Activity a, String appPath, boolean saveMode, Callback cb) {
+		show(a, appPath, saveMode, cb, null);
+	}
+
+	/** onDismiss runs whenever the picker closes for good (cancel, back, or after a slot was chosen). */
+	public static void show(Activity a, String appPath, boolean saveMode, Callback cb, Runnable onDismiss) {
+		final EngineTheme th = EngineTheme.get(a);
+		final boolean[] reshow = new boolean[1];
 		final AlertDialog[] holder = new AlertDialog[1];
 		ScrollView sv = new ScrollView(a);
-		sv.setBackgroundColor(0xFF0B1626);
+		sv.setBackgroundColor(th.bg);
 		GridLayout grid = new GridLayout(a);
 		grid.setColumnCount(2);
 		grid.setPadding(dp(a, 8), dp(a, 8), dp(a, 8), dp(a, 8));
@@ -48,18 +57,18 @@ public final class SaveStateDialog {
 			SaveStateManager.Slot s = SaveStateManager.slot(appPath, i);
 			LinearLayout card = new LinearLayout(a);
 			card.setOrientation(LinearLayout.VERTICAL);
-			card.setBackgroundColor(0xFF16304F);
+			card.setBackgroundColor(th.card);
 			card.setPadding(dp(a, 4), dp(a, 4), dp(a, 4), dp(a, 6));
 
 			ImageView img = new ImageView(a);
 			img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-			img.setBackgroundColor(0xFF0A111C);
+			img.setBackgroundColor(th.light ? 0xFFDDE3EA : 0xFF0A111C);
 			Bitmap bmp = s.thumb.isFile() ? BitmapFactory.decodeFile(s.thumb.getPath()) : null;
 			if (bmp != null) img.setImageBitmap(bmp);
 			card.addView(img, new LinearLayout.LayoutParams(cell - dp(a, 8), (cell - dp(a, 8)) * 3 / 4));
 
 			TextView label = new TextView(a);
-			label.setTextColor(Color.WHITE);
+			label.setTextColor(th.text);
 			label.setTypeface(Typeface.DEFAULT_BOLD);
 			label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
 			label.setGravity(Gravity.CENTER);
@@ -86,12 +95,13 @@ public final class SaveStateDialog {
 			});
 			card.setOnLongClickListener(v -> {
 				if (!s.exists()) return true;
-				new AlertDialog.Builder(a)
+				EngineTheme.builder(a)
 						.setMessage("Delete state in slot " + index + "?")
 						.setPositiveButton(android.R.string.ok, (d, w) -> {
 							SaveStateManager.delete(appPath, index);
+							reshow[0] = true;
 							holder[0].dismiss();
-							show(a, appPath, saveMode, cb);
+							show(a, appPath, saveMode, cb, onDismiss);
 						})
 						.setNegativeButton(android.R.string.cancel, null)
 						.show();
@@ -100,10 +110,11 @@ public final class SaveStateDialog {
 			grid.addView(card);
 		}
 
-		holder[0] = new AlertDialog.Builder(a)
+		holder[0] = EngineTheme.builder(a)
 				.setTitle(saveMode ? "Save state" : "Load state")
 				.setView(sv)
 				.setNegativeButton(android.R.string.cancel, null)
+				.setOnDismissListener(d -> { if (!reshow[0] && onDismiss != null) onDismiss.run(); })
 				.create();
 		holder[0].show();
 	}

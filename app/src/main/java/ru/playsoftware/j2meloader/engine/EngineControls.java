@@ -18,20 +18,27 @@ public class EngineControls extends View {
 		void onKey(int type, int code);      // type 0 = down, 1 = up
 		void onPointer(int type, int x, int y);   // 3 down, 4 up, 5 drag (game coordinates)
 		void onAction(int action);
+		void onEditButton(String id);        // tap on a button while editing
+		void onLayoutChanged(String layout);
+		void onEditDone();
 	}
 
+	public static final int ACT_EDIT_DONE = 6;
 	public static final int ACT_MENU = 1, ACT_REWIND = 2, ACT_SAVE = 3, ACT_LOAD = 4, ACT_NUMPAD = 5;
 
 	private static final class Btn {
-		final String label;
-		final int key;     // J2ME key code, or 0 for actions
+		final String id;
+		String label;
+		int key;           // J2ME key code, or 0 for actions
 		final int action;
+		float dx, dy, sc = 1f;
+		int defKey; String defLabel;
 		final RectF r = new RectF();
 		final boolean round;
 		boolean pressed;
 
 		Btn(String l, int k, int a, boolean round) {
-			label = l;
+			id = l; label = l; defLabel = l; defKey = k;
 			key = k;
 			action = a;
 			this.round = round;
@@ -48,6 +55,10 @@ public class EngineControls extends View {
 	private final android.util.SparseArray<Btn> active = new android.util.SparseArray<>();
 	private final android.util.SparseIntArray pointerIds = new android.util.SparseIntArray();
 	private Listener listener;
+	private EngineTheme theme;
+	private boolean editMode;
+	private final RectF editDone = new RectF(), editReset = new RectF(), editPad = new RectF();
+	private Btn dragBtn; private float dragX, dragY, downX, downY; private boolean dragMoved;
 	private int gameW = 240, gameH = 320;
 	private boolean showNumpad;
 	private Btn rewindBtn;
@@ -64,10 +75,11 @@ public class EngineControls extends View {
 
 	public EngineControls(Context c) {
 		super(c);
+		theme = EngineTheme.get(c);
 		fill.setStyle(Paint.Style.FILL);
 		stroke.setStyle(Paint.Style.STROKE);
 		stroke.setStrokeWidth(2f);
-		text.setColor(0xFFFFFFFF);
+		text.setColor(theme.btnText);
 		text.setTextAlign(Paint.Align.CENTER);
 		text.setTypeface(Typeface.DEFAULT_BOLD);
 		buttons.add(new Btn("MENU", 0, ACT_MENU, false));
@@ -87,6 +99,12 @@ public class EngineControls extends View {
 		int[] k = {49, 50, 51, 52, 53, 54, 55, 56, 57, 42, 48, 35};
 		for (int i = 0; i < n.length; i++) numpad.add(new Btn(n[i], k[i], 0, false));
 		setFocusable(false);
+	}
+
+	public void applyTheme() {
+		theme = EngineTheme.get(getContext());
+		text.setColor(theme.btnText);
+		invalidate();
 	}
 
 	public void setListener(Listener l) {
@@ -119,8 +137,151 @@ public class EngineControls extends View {
 	}
 
 	private Btn find(String label) {
-		for (Btn b : buttons) if (b.label.equals(label)) return b;
+		for (Btn b : buttons) if (b.id.equals(label)) return b;
 		return null;
+	}
+
+	private void applyCustom(Btn b, int w, int h) {
+		if (b.sc != 1f) {
+			float cx = b.r.centerX(), cy = b.r.centerY(), hw = b.r.width() * b.sc / 2f, hh = b.r.height() * b.sc / 2f;
+			b.r.set(cx - hw, cy - hh, cx + hw, cy + hh);
+		}
+		b.r.offset(b.dx * w, b.dy * h);
+	}
+
+	private Btn byId(String id) {
+		for (Btn b : buttons) if (b.id.equals(id)) return b;
+		for (Btn b : numpad) if (b.id.equals(id)) return b;
+		return null;
+	}
+
+	public static String keyTitle(int k) {
+		switch (k) {
+			case -1: return "^"; case -2: return "v"; case -3: return "<"; case -4: return ">"; case -5: return "OK";
+			case -6: return "L"; case -7: return "R"; case 42: return "*"; case 35: return "#";
+			default: return k >= 48 && k <= 57 ? String.valueOf((char) k) : "?";
+		}
+	}
+
+	/** Serialised customisation: id,dx,dy,scale,key ; ... */
+	public String getLayout() {
+		StringBuilder sb = new StringBuilder();
+		for (int pass = 0; pass < 2; pass++)
+			for (Btn b : pass == 0 ? buttons : numpad) {
+				if (b.dx == 0 && b.dy == 0 && b.sc == 1f && (b.action != 0 || b.key == b.defKey)) continue;
+				sb.append(b.id).append(',').append(b.dx).append(',').append(b.dy).append(',').append(b.sc).append(',').append(b.key).append(';');
+			}
+		return sb.toString();
+	}
+
+	public void setLayout(String s) {
+		for (Btn b : buttons) { b.dx = 0; b.dy = 0; b.sc = 1f; b.key = b.defKey; b.label = b.defLabel; }
+		for (Btn b : numpad) { b.dx = 0; b.dy = 0; b.sc = 1f; b.key = b.defKey; b.label = b.defLabel; }
+		if (s != null && s.length() > 0) {
+			for (String part : s.split(";")) {
+				String[] f = part.split(",");
+				if (f.length < 5) continue;
+				Btn b = byId(f[0]);
+				if (b == null) continue;
+				try {
+					b.dx = Float.parseFloat(f[1]); b.dy = Float.parseFloat(f[2]); b.sc = Float.parseFloat(f[3]);
+					if (b.action == 0) { b.key = Integer.parseInt(f[4]); if (b.key != b.defKey) b.label = keyTitle(b.key); }
+				} catch (NumberFormatException ignored) { }
+			}
+		}
+		post(() -> layoutButtons(getWidth(), getHeight()));
+	}
+
+	public void setEditMode(boolean on) {
+		editMode = on;
+		releaseAll();
+		invalidate();
+	}
+
+	public boolean isEditMode() { return editMode; }
+
+	public void resetAll() {
+		setLayout("");
+		notifyLayout();
+	}
+
+	public void resetButton(String id) {
+		Btn b = byId(id);
+		if (b == null) return;
+		b.dx = 0; b.dy = 0; b.sc = 1f; b.key = b.defKey; b.label = b.defLabel;
+		layoutButtons(getWidth(), getHeight());
+		notifyLayout();
+	}
+
+	public void scaleButton(String id, float f) {
+		Btn b = byId(id);
+		if (b == null) return;
+		b.sc = Math.max(0.4f, Math.min(3f, b.sc * f));
+		layoutButtons(getWidth(), getHeight());
+		notifyLayout();
+	}
+
+	public void setButtonKey(String id, int key) {
+		Btn b = byId(id);
+		if (b == null || b.action != 0) return;
+		b.key = key; b.label = key == b.defKey ? b.defLabel : keyTitle(key);
+		invalidate();
+		notifyLayout();
+	}
+
+	public boolean isKeyButton(String id) {
+		Btn b = byId(id);
+		return b != null && b.action == 0;
+	}
+
+	public void toggleNumpad() { showNumpad = !showNumpad; invalidate(); }
+
+	private void notifyLayout() {
+		if (listener != null) listener.onLayoutChanged(getLayout());
+	}
+
+	private boolean editTouch(MotionEvent e) {
+		float x = e.getX(), y = e.getY();
+		switch (e.getActionMasked()) {
+			case MotionEvent.ACTION_DOWN:
+				downX = x; downY = y; dragMoved = false;
+				dragBtn = null;
+				if (editDone.contains(x, y) || editReset.contains(x, y) || editPad.contains(x, y)) return true;
+				if (showNumpad) for (Btn b : numpad) if (b.r.contains(x, y)) dragBtn = b;
+				if (dragBtn == null) for (Btn b : buttons) {
+					if (showNumpad && (b.id.equals("^") || b.id.equals("v") || b.id.equals("<") || b.id.equals(">") || b.id.equals("OK"))) continue;
+					if (b.r.contains(x, y)) dragBtn = b;
+				}
+				dragX = x; dragY = y;
+				return true;
+			case MotionEvent.ACTION_MOVE:
+				if (dragBtn != null) {
+					if (Math.abs(x - downX) + Math.abs(y - downY) > 16) dragMoved = true;
+					if (dragMoved) {
+						dragBtn.dx += (x - dragX) / getWidth(); dragBtn.dy += (y - dragY) / getHeight();
+						dragBtn.r.offset(x - dragX, y - dragY);
+					}
+					dragX = x; dragY = y;
+					invalidate();
+				}
+				return true;
+			case MotionEvent.ACTION_UP:
+				if (editDone.contains(x, y) && editDone.contains(downX, downY)) { if (listener != null) listener.onEditDone(); }
+				else if (editReset.contains(x, y) && editReset.contains(downX, downY)) resetAll();
+				else if (editPad.contains(x, y) && editPad.contains(downX, downY)) toggleNumpad();
+				else if (dragBtn != null) {
+					if (dragMoved) notifyLayout();
+					else if (listener != null) listener.onEditButton(dragBtn.id);
+				}
+				dragBtn = null;
+				invalidate();
+				return true;
+			case MotionEvent.ACTION_CANCEL:
+				dragBtn = null;
+				return true;
+			default:
+				return true;
+		}
 	}
 
 	private void layoutButtons(int w, int h) {
@@ -190,23 +351,45 @@ public class EngineControls extends View {
 			float x = gx + (i % 3) * cw, y = gy + (i / 3) * ch;
 			numpad.get(i).r.set(x + 4, y + 4, x + cw - 4, y + ch - 4);
 		}
+		for (Btn b : buttons) applyCustom(b, w, h);
+		for (Btn b : numpad) applyCustom(b, w, h);
+		editDone.set(w / 2f - u * 0.33f, h * 0.45f, w / 2f - u * 0.02f, h * 0.45f + u * 0.1f);
+		editReset.set(w / 2f + u * 0.02f, h * 0.45f, w / 2f + u * 0.33f, h * 0.45f + u * 0.1f);
+		editPad.set(w / 2f - u * 0.16f, h * 0.45f + u * 0.12f, w / 2f + u * 0.16f, h * 0.45f + u * 0.22f);
 		text.setTextSize(u * 0.045f);
 		invalidate();
 	}
 
 	@Override
 	protected void onDraw(Canvas c) {
+		if (editMode) {
+			fill.setColor(0x33000000);
+			c.drawRect(0, 0, getWidth(), getHeight(), fill);
+		}
 		for (Btn b : buttons) {
-			if (showNumpad && (b.label.equals("^") || b.label.equals("v") || b.label.equals("<") || b.label.equals(">") || b.label.equals("OK")))
+			if (showNumpad && (b.id.equals("^") || b.id.equals("v") || b.id.equals("<") || b.id.equals(">") || b.id.equals("OK")))
 				continue;
 			drawBtn(c, b);
 		}
 		if (showNumpad) for (Btn b : numpad) drawBtn(c, b);
+		if (editMode) {
+			fill.setColor(0xDD000000);
+			c.drawRoundRect(editDone, 14, 14, fill); c.drawRoundRect(editReset, 14, 14, fill); c.drawRoundRect(editPad, 14, 14, fill);
+			text.setColor(0xFFFFFFFF);
+			c.drawText("SELESAI", editDone.centerX(), editDone.centerY() + text.getTextSize() * 0.35f, text);
+			c.drawText("RESET", editReset.centerX(), editReset.centerY() + text.getTextSize() * 0.35f, text);
+			c.drawText(showNumpad ? "D-pad" : "Angka", editPad.centerX(), editPad.centerY() + text.getTextSize() * 0.35f, text);
+			text.setColor(theme.btnText);
+			float ts = text.getTextSize();
+			text.setTextSize(ts * 0.75f);
+			c.drawText("Geser tombol untuk memindah. Ketuk untuk ukuran / fungsi.", getWidth() / 2f, getHeight() * 0.45f - ts, text);
+			text.setTextSize(ts);
+		}
 	}
 
 	private void drawBtn(Canvas c, Btn b) {
-		fill.setColor(b.pressed ? 0xAA2F9BFF : 0x6614253F);
-		stroke.setColor(b.pressed ? 0xFFBFE0FF : 0x995CB8FF);
+		fill.setColor(b.pressed ? theme.btnPress : theme.btnFill);
+		stroke.setColor(b.pressed ? theme.btnText : theme.btnStroke);
 		if (b.round) {
 			float rad = Math.min(b.r.width(), b.r.height()) * 0.28f;
 			c.drawRoundRect(b.r, rad, rad, fill);
@@ -221,7 +404,7 @@ public class EngineControls extends View {
 	private Btn hit(float x, float y) {
 		if (showNumpad) for (Btn b : numpad) if (b.r.contains(x, y)) return b;
 		for (Btn b : buttons) {
-			if (showNumpad && (b.label.equals("^") || b.label.equals("v") || b.label.equals("<") || b.label.equals(">") || b.label.equals("OK")))
+			if (showNumpad && (b.id.equals("^") || b.id.equals("v") || b.id.equals("<") || b.id.equals(">") || b.id.equals("OK")))
 				continue;
 			if (b.r.contains(x, y)) return b;
 		}
@@ -277,6 +460,7 @@ public class EngineControls extends View {
 
 	@Override
 	public boolean onTouchEvent(MotionEvent e) {
+		if (editMode) return editTouch(e);
 		int a = e.getActionMasked();
 		int idx = e.getActionIndex();
 		switch (a) {

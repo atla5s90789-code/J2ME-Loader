@@ -150,7 +150,7 @@ public class Graphics3D {
 			}
 			case COMMAND_PERSPECTIVE_WH:
 				fp[12] = 1; fp[17] = v.near; fp[18] = v.far;
-				fp[13] = v.pw != 0 ? pw * (float) v.near / v.pw : 1f; fp[14] = v.ph != 0 ? ph * (float) v.near / v.ph : 1f; break;
+				fp[13] = v.pw != 0 ? pw * (float) v.near * 4096f / v.pw : 1f; fp[14] = v.ph != 0 ? ph * (float) v.near * 4096f / v.ph : fp[13]; break;   // width/height are 20.12 fixed point
 			default:
 				fp[12] = 0; fp[13] = v.sx / 4096f; fp[14] = v.sy / 4096f; break;
 		}

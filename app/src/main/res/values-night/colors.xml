@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--dark theme colors-->
-    <color name="primary">#0B1A30</color>
-    <color name="primary_dark">#07111F</color>
-    <color name="accent">#2F9BFF</color>
-    <color name="background">#0A1424</color>
+    <color name="primary">#27528A</color>
+    <color name="primary_dark">#1B3C66</color>
+    <color name="accent">#5CB8FF</color>
+    <color name="background">#2A4468</color>
     <color name="text_primary">#FFFFFF</color>
-    <color name="text_secondary">#C9D6EA</color>
-    <color name="btn_bg_normal">#2F9BFF</color>
-    <color name="btn_bg_pressed">#1B5E99</color>
-    <color name="config_card">#14253F</color>
+    <color name="text_secondary">#D6E4F5</color>
+    <color name="btn_bg_normal">#3D8FE0</color>
+    <color name="btn_bg_pressed">#2A6AAF</color>
+    <color name="config_card">#35557F</color>
 
     <color name="nnf_separator_color">@color/nnf_dark_separator_color</color>
 </resources>

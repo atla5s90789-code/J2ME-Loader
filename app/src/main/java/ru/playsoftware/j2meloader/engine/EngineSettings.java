@@ -4,7 +4,9 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.view.View;
+import android.text.InputType;
 import android.widget.ArrayAdapter;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -24,19 +26,19 @@ public final class EngineSettings {
 
 	public int w = 240, h = 320, scale = 0, budget = 0, render3d = 1, rewind = 1, cpu = 1;   // budget 0 = automatic
 	public float speed = 1f;
-	public String layout = "";
+	public String layout = "", props = "";
 	private final SharedPreferences sp;
 
 	public EngineSettings(Context c, String appPath) {
 		sp = c.getSharedPreferences("engine_" + Integer.toHexString(String.valueOf(appPath).hashCode()), Context.MODE_PRIVATE);
 		w = sp.getInt("w", 240); h = sp.getInt("h", 320); scale = sp.getInt("scale", 0);
 		budget = sp.getInt("budget", 0); rewind = sp.getInt("rewind", 1); cpu = sp.getInt("cpu", 1); render3d = sp.getInt("r3d", 1); speed = sp.getFloat("speed", 1f);
-		layout = sp.getString("layout", "");
+		layout = sp.getString("layout", ""); props = sp.getString("props", "");
 	}
 
 	public void save() {
 		sp.edit().putInt("w", w).putInt("h", h).putInt("scale", scale).putInt("budget", budget)
-				.putInt("r3d", render3d).putInt("rewind", rewind).putInt("cpu", cpu).putFloat("speed", speed).putString("layout", layout).apply();
+				.putInt("r3d", render3d).putInt("rewind", rewind).putInt("cpu", cpu).putFloat("speed", speed).putString("layout", layout).putString("props", props).apply();
 	}
 
 	private static int indexOf(int[] a, int v, int def) { for (int i = 0; i < a.length; i++) if (a[i] == v) return i; return def; }
@@ -75,9 +77,21 @@ public final class EngineSettings {
 		Spinner cpu = row(c, root, "Optimasi CPU (selain interpreter)", CPU_NAMES, Math.max(0, Math.min(2, s.cpu)));
 		Spinner rewind = row(c, root, "Rewind (mundur waktu)", REWIND_NAMES, s.rewind == 0 ? 0 : 1);
 		Spinner r3d = row(c, root, "Resolusi 3D (untuk game 3D)", R3D_NAMES, Math.max(0, Math.min(2, s.render3d - 1)));
+		TextView pl = new TextView(c);
+		pl.setText("Properti JAD tambahan (untuk game yang butuh atribut dari file .jad; satu per baris: kunci: nilai; berlaku saat game dimulai)");
+		pl.setPadding(0, 18, 0, 2);
+		root.addView(pl);
+		EditText propsEdit = new EditText(c);
+		propsEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+		propsEdit.setMinLines(2);
+		propsEdit.setHint("mis. gmg-enabled: false");
+		propsEdit.setText(s.props);
+		root.addView(propsEdit);
+		android.widget.ScrollView sv = new android.widget.ScrollView(c);
+		sv.addView(root);
 		EngineTheme.builder(c)
 				.setTitle(title != null ? title : "Pengaturan engine")
-				.setView(root)
+				.setView(sv)
 				.setPositiveButton(beforeLaunch ? "Mulai" : "Terapkan", (d, wch) -> {
 					int oldW = s.w, oldH = s.h;
 					int si = size.getSelectedItemPosition();
@@ -89,6 +103,7 @@ public final class EngineSettings {
 					s.cpu = cpu.getSelectedItemPosition();
 					s.rewind = rewind.getSelectedItemPosition();
 					s.render3d = r3d.getSelectedItemPosition() + 1;
+					s.props = propsEdit.getText().toString();
 					s.save();
 					done.onDone(s, oldW != s.w || oldH != s.h);
 				})

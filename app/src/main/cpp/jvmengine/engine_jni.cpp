@@ -318,6 +318,32 @@ FN(jboolean, nLoad)(JNIEnv* env, jclass, jlong h, jstring jpath) {
 	return r;
 }
 
+FN(void, nSetProps)(JNIEnv* env, jclass, jlong h, jstring props) {
+	Engine* e = (Engine*)(intptr_t)h; if (!e || !props) return;
+	const char* c = env->GetStringUTFChars(props, nullptr);
+	std::string s = c ? c : ""; if (c) env->ReleaseStringUTFChars(props, c);
+	// accept "key: value" and "key=value" lines
+	std::string out, line;
+	for (size_t i = 0; i <= s.size(); i++) {
+		if (i == s.size() || s[i] == '\n' || s[i] == '\r') {
+			size_t a = line.find_first_not_of(" \t");
+			if (a != std::string::npos) {
+				line = line.substr(a);
+				size_t col = line.find(':'), eq = line.find('=');
+				if (col == std::string::npos && eq != std::string::npos) { line[eq] = ':'; col = eq; }
+				if (col != std::string::npos) {
+					std::string k = line.substr(0, col), v = line.substr(col + 1);
+					while (!k.empty() && (k.back() == ' ' || k.back() == '\t')) k.pop_back();
+					size_t b = v.find_first_not_of(" \t"); v = b == std::string::npos ? "" : v.substr(b);
+					out += "\n" + k + ": " + v;
+				}
+			}
+			line.clear();
+		} else line += s[i];
+	}
+	e->manifest += out + "\n";
+}
+
 FN(jint, nMemFirst)(JNIEnv*, jclass, jlong h, jint size, jboolean unknown, jint value) {
 	Engine* e = (Engine*)(intptr_t)h; if (!e) return 0;
 	VM& vm = e->vm; e->msize = size; e->maddr.clear(); e->mprev.clear();

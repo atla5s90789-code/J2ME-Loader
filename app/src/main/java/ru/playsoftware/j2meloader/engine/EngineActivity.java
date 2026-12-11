@@ -155,6 +155,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				runOnUiThread(this::finish);
 				return;
 			}
+			if (settings.props != null && !settings.props.trim().isEmpty()) NativeEngine.nSetProps(handle, settings.props);
 			startPresenter();
 			long last = System.nanoTime();
 			long rewindAcc = 0;

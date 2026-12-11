@@ -13,6 +13,7 @@ public final class NativeEngine {
 	public static native long nCreate(String libJar, String appJar, String midlet, String dataDir,
 									  int w, int h, Object host);
 
+	public static native void nSetProps(long h, String props);
 	public static native int nFrame(long h, int dtMs, int budgetUs);
 
 	public static native int nFrameSize(long h);

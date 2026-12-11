@@ -47,6 +47,7 @@ int main(int argc, char** argv) {
 			std::vector<u1> mf;
 			for (auto& d : dirs) if (readFile(d + "/META-INF/MANIFEST.MF", mf)) break;
 			std::string m(mf.begin(), mf.end()), key = k.substr(4) + ": ";
+			if (const char* xp = getenv("PROPS")) m += std::string("\n") + xp + "\n";   // PROPS="k: v\nk2: v2" (JAD-only attributes)
 			size_t p = m.find("\n" + key);
 			if (p == std::string::npos && m.compare(0, key.size(), key) == 0) p = (size_t)-1;
 			if (p != std::string::npos) { size_t b = p + 1 + (p == (size_t)-1 ? 0 : key.size()); if (p == (size_t)-1) b = key.size(); size_t e = m.find_first_of("\r\n", b); return m.substr(b, e - b); }
@@ -149,6 +150,7 @@ int main(int argc, char** argv) {
 	}
 	{ auto t0 = std::chrono::steady_clock::now(); std::vector<u1> raw; vm->captureRaw(raw); auto t1 = std::chrono::steady_clock::now(); Rewind rw; rw.push(*vm); auto t2 = std::chrono::steady_clock::now();
 	  fprintf(stderr, "heapTop=%u used=%u raw=%zu capture=%lldus rewindPush=%lldus\n", vm->heapTop, vm->usedBytes, raw.size(), (long long)std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count(), (long long)std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count()); }
+	if (getenv("PROFILE")) for (int ti = 0; ti < MAX_THREADS; ti++) { Thread& th = vm->threads[ti]; if (th.state == 0) continue; fprintf(stderr, "thread %d state=%d frames=%d\n", ti, (int)th.state, (int)th.nframes); for (int f = (int)th.nframes - 1; f >= 0 && f > (int)th.nframes - 6; f--) { Method* m = vm->methodsById[th.frames[f].method]; fprintf(stderr, "    %s.%s%s pc=%d\n", m->cls->name.c_str(), m->name.c_str(), m->desc.c_str(), (int)th.frames[f].pc); } }
 	for (auto& tp : prof) { std::vector<std::pair<int, std::string>> v; for (auto& kv : tp.second) v.push_back({kv.second, kv.first}); std::sort(v.rbegin(), v.rend()); fprintf(stderr, "thread %d top:\n", tp.first); for (size_t i = 0; i < v.size() && i < 8; i++) fprintf(stderr, "  %5d %s\n", v[i].first, v[i].second.c_str()); }
 	fprintf(stderr, "done: instr=%llu now=%u used=%u\n", (unsigned long long)vm->instrCount, vm->now, vm->usedBytes);
 	return 0;

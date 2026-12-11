@@ -169,7 +169,7 @@ void registerMidpNatives(VM& vm) {
 		bool f = false; std::string v;
 		if (a[0] && vm.host.getProperty) v = vm.host.getProperty("app:" + vm.stringToUtf8(a[0]), f);
 		a[0] = f ? vm.newString(v) : 0; })
-	NAT("jvm/Boot.exit0(I)V", { if (vm.host.onExit) vm.host.onExit(I(0)); vm.exitRequested = true; })
+	NAT("jvm/Boot.exit0(I)V", { vm.log(2, "game requested exit (notifyDestroyed/System.exit) code=%d", (int)I(0)); if (vm.host.onExit) vm.host.onExit(I(0)); vm.exitRequested = true; })
 	// ---- RMS
 	NAT("javax/microedition/rms/RecordStore.load0(Ljava/lang/String;)[B", {
 		std::vector<u1> d;

@@ -37,8 +37,10 @@ public final class MemorySearch {
 	private Spinner size;
 	private TextView status;
 	private LinearLayout list;
-	private int curSize = 4;
-	private boolean scanned;
+	// the scan itself lives in the engine, so remember it across dialog reopenings
+	private static long sHandle;
+	private static int sSize = 4;
+	private static boolean sScanned;
 
 	private MemorySearch(Activity a, ConcurrentLinkedQueue<Runnable> engine, Handle handle, Runnable onClose) {
 		this.a = a; this.th = EngineTheme.get(a); this.engine = engine; this.handle = handle; this.onClose = onClose;
@@ -75,6 +77,7 @@ public final class MemorySearch {
 		root.addView(value);
 		size = new Spinner(a);
 		size.setAdapter(new ArrayAdapter<>(a, android.R.layout.simple_spinner_dropdown_item, SIZE_NAMES));
+		for (int i = 0; i < SIZES.length; i++) if (SIZES[i] == sSize) size.setSelection(i);
 		root.addView(size);
 		LinearLayout r1 = new LinearLayout(a);
 		r1.addView(btn("Scan baru", v -> first(false)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -115,13 +118,13 @@ public final class MemorySearch {
 			long h = handle.get();
 			if (h == 0) return;
 			int n = NativeEngine.nMemFirst(h, sz, unknown, v);
-			curSize = sz; scanned = true;
+			sSize = sz; sScanned = true;
 			show(n);
 		});
 	}
 
 	private void next(int mode) {
-		if (!scanned) { Toast.makeText(a, "Lakukan Scan baru dulu", Toast.LENGTH_SHORT).show(); return; }
+		if (!sScanned) { Toast.makeText(a, "Lakukan Scan baru dulu", Toast.LENGTH_SHORT).show(); return; }
 		final int v = parseValue();
 		if (mode == 0 && v == Integer.MIN_VALUE) { Toast.makeText(a, "Isi nilai dulu", Toast.LENGTH_SHORT).show(); return; }
 		status.setText("Memindai...");
@@ -133,7 +136,15 @@ public final class MemorySearch {
 	}
 
 	private void refresh(int count) {
-		if (count < 0) { engine.add(() -> { long h = handle.get(); if (h != 0) show(-1); }); }
+		if (count < 0) {
+			engine.add(() -> {
+				long h = handle.get();
+				if (h == 0) return;
+				if (h != sHandle) { sHandle = h; sScanned = false; }
+				else if (!sScanned) { int[] r = NativeEngine.nMemGet(h, 1); if (r != null && r.length > 0) sScanned = true; }
+				show(-1);
+			});
+		}
 	}
 
 	/** Runs on the engine thread: fetch results, then post to the UI. */
@@ -166,7 +177,7 @@ public final class MemorySearch {
 				.setNeutralButton("Ubah + kunci", (d, w) -> apply(addr, e, true))
 				.setNegativeButton("Lepas kunci", (d, w) -> engine.add(() -> {
 					long h = handle.get();
-					if (h != 0) { NativeEngine.nMemFreeze(h, addr, curSize, 0, false); show(-1 + 0); }
+					if (h != 0) { NativeEngine.nMemFreeze(h, addr, sSize, 0, false); show(-1 + 0); }
 				}))
 				.show();
 	}
@@ -177,8 +188,8 @@ public final class MemorySearch {
 		engine.add(() -> {
 			long h = handle.get();
 			if (h == 0) return;
-			NativeEngine.nMemSet(h, addr, curSize, v);
-			if (freeze) NativeEngine.nMemFreeze(h, addr, curSize, v, true);
+			NativeEngine.nMemSet(h, addr, sSize, v);
+			if (freeze) NativeEngine.nMemFreeze(h, addr, sSize, v, true);
 			show(-1);
 		});
 	}

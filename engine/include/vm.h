@@ -223,6 +223,7 @@ struct VM {
 	bool oomFlag = false;
 	bool yieldNow = false;
 	bool exitRequested = false;
+	int rmsGen = 0;   // bumped on every snapshot restore (host side, not in the arena)
 	u4 frames = 0;                   // number of frames flushed to the screen
 	std::vector<Ref> pins;           // temporary GC roots held by native code
 

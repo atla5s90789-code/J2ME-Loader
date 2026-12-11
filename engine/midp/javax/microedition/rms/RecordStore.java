@@ -3,12 +3,22 @@ import java.io.*;
 import java.util.*;
 public class RecordStore {
 	private static final Hashtable open = new Hashtable();
-	private final String name; private Vector recs = new Vector(); private int nextId = 1, version; private long modified; private int refs; private boolean closed;
+	private final String name; private Vector recs = new Vector(); private int nextId = 1, version; private long modified; private int refs; private boolean closed; private int gen;
 	private RecordStore(String n) { name = n; }
 	private static native byte[] load0(String name);
 	private static native void save0(String name, byte[] data);
 	private static native void delete0(String name);
 	private static native String[] list0();
+	private static native int gen0();
+	/** After a save-state load / rewind the in-memory copy is stale: the files on disk are the truth. */
+	private void sync() {
+		int g = gen0();
+		if (g == gen) return;
+		gen = g;
+		byte[] d = load0(name);
+		if (d == null) return;
+		try { load(d); } catch (IOException e) {}
+	}
 	private void load(byte[] d) throws IOException {
 		DataInputStream in = new DataInputStream(new ByteArrayInputStream(d));
 		version = in.readInt(); nextId = in.readInt(); int n = in.readInt();
@@ -41,7 +51,7 @@ public class RecordStore {
 			else s.persist();
 			open.put(name, s);
 		}
-		s.refs++; s.closed = false;
+		s.sync(); s.refs++; s.closed = false;
 		return s;
 	}
 	public static RecordStore openRecordStore(String name, boolean create, int auth, boolean writable) throws RecordStoreException { return openRecordStore(name, create); }
@@ -56,7 +66,7 @@ public class RecordStore {
 		if (closed) throw new RecordStoreNotOpenException();
 		if (--refs <= 0) { closed = true; open.remove(name); }
 	}
-	private void chk() throws RecordStoreNotOpenException { if (closed) throw new RecordStoreNotOpenException(); }
+	private void chk() throws RecordStoreNotOpenException { if (closed) throw new RecordStoreNotOpenException(); sync(); }
 	public String getName() throws RecordStoreNotOpenException { chk(); return name; }
 	public int getVersion() throws RecordStoreNotOpenException { chk(); return version; }
 	public long getLastModified() throws RecordStoreNotOpenException { chk(); return modified; }

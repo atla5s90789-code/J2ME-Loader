@@ -180,6 +180,7 @@ void registerMidpNatives(VM& vm) {
 	NAT("javax/microedition/rms/RecordStore.save0(Ljava/lang/String;[B)V", {
 		std::vector<u1> d(vm.arrData(a[1]), vm.arrData(a[1]) + vm.arrLen(a[1]));
 		if (vm.host.rmsSave) vm.host.rmsSave(vm.stringToUtf8(a[0]), d); })
+	NAT("javax/microedition/rms/RecordStore.gen0()I", { a[0] = (u4)vm.rmsGen; })
 	NAT("javax/microedition/rms/RecordStore.delete0(Ljava/lang/String;)V", { if (vm.host.rmsDelete) vm.host.rmsDelete(vm.stringToUtf8(a[0])); })
 	NAT("javax/microedition/rms/RecordStore.list0()[Ljava/lang/String;", {
 		std::vector<std::string> l; if (vm.host.rmsList) l = vm.host.rmsList();

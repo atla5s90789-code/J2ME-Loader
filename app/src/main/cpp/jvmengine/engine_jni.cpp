@@ -307,11 +307,9 @@ FN(jboolean, nLoad)(JNIEnv* env, jclass, jlong h, jstring jpath) {
 	bool r = e->vm.loadState(st);
 	e->env = nullptr;
 	if (r) {
-		std::vector<std::string> gone;
-		for (auto& kv : e->rms) if (!rms.count(kv.first)) gone.push_back(kv.first);
-		e->rms = rms;
-		for (auto& n : gone) persistRms(e, n);
-		for (auto& kv : e->rms) persistRms(e, kv.first);
+		// The game's own saves (RMS) are NOT rolled back by loading a state: they live on disk and the in-VM copies
+		// are re-read from there (RecordStore.sync). The RMS stored inside the state file is kept only for old files.
+		(void)rms;
 		{ std::lock_guard<std::mutex> g(e->evMutex); e->events.clear(); e->events.push_back({7, 0, 0}); }
 		e->rewind.clear();
 	}

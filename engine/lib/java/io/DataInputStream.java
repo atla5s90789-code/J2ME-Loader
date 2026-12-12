@@ -5,6 +5,9 @@ public class DataInputStream extends InputStream implements DataInput {
 	public int read() throws IOException { return in.read(); }
 	public int read(byte[] b, int off, int len) throws IOException { return in.read(b, off, len); }
 	public int available() throws IOException { return in.available(); }
+	public void mark(int l) { in.mark(l); }
+	public void reset() throws IOException { in.reset(); }
+	public boolean markSupported() { return in.markSupported(); }
 	public long skip(long n) throws IOException { return in.skip(n); }
 	public void close() throws IOException { in.close(); }
 	public void readFully(byte[] b) throws IOException { readFully(b, 0, b.length); }

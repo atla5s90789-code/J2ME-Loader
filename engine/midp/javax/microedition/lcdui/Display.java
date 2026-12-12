@@ -4,6 +4,7 @@ public class Display implements Runnable {
 	static Display inst;
 	static int W = 240, H = 320;
 	static Image screen; static Graphics sg;
+	static long lastAnim;
 	static boolean paintPending; static final Object lock = new Object();
 	Displayable current;
 	private static native boolean poll0(int[] ev);      // ev = {type, a, b}
@@ -22,10 +23,18 @@ public class Display implements Runnable {
 		if (old == d) { requestPaint(); return; }
 		if (old instanceof Canvas) ((Canvas) old).hideNotify();
 		current = d;
+		if (d instanceof Screen) ((Screen) d).shown();
 		if (d instanceof Canvas) { Canvas c = (Canvas) d; c.sizeChanged(W, H); c.showNotify(); }
 		requestPaint();
 	}
-	public void setCurrent(Alert a, Displayable d) { setCurrent(d); }
+	public void setCurrent(Alert a, Displayable d) { if (d == null) throw new NullPointerException(); a.next = d; setCurrent(a); }
+	public void setCurrentItem(Item it) {
+		Screen o = it.owner; if (o == null) return;
+		if (o instanceof Form) { Form f = (Form) o; int i = f.items.indexOf(it); if (i >= 0) f.focus = i; }
+		setCurrent(o);
+	}
+	private static native String prompt0(String title, String init, int max, int cons);
+	static String prompt(String title, String init, int max, int cons) { try { return prompt0(title == null ? "" : title, init == null ? "" : init, max, cons); } catch (Throwable t) { return null; } }
 	public static final int COLOR_BACKGROUND = 0, COLOR_FOREGROUND = 1, COLOR_HIGHLIGHTED_BACKGROUND = 2, COLOR_HIGHLIGHTED_FOREGROUND = 3,
 		COLOR_BORDER = 4, COLOR_HIGHLIGHTED_BORDER = 5, LIST_ELEMENT = 1, CHOICE_GROUP_ELEMENT = 2, ALERT = 3;
 	public int getColor(int c) { return (c == COLOR_BACKGROUND || c == COLOR_HIGHLIGHTED_FOREGROUND) ? 0xFFFFFF : 0; }
@@ -49,6 +58,10 @@ public class Display implements Runnable {
 				sg.reset();
 				((Canvas) cur).paint(sg);
 				flush0(screen.pix, W, H);
+			} else if (cur instanceof Screen) {
+				sg.reset();
+				((Screen) cur).paintScreen(sg);
+				flush0(screen.pix, W, H);
 			}
 		}
 	}
@@ -67,10 +80,19 @@ public class Display implements Runnable {
 							case 5: c.pointerDragged(ev[1], ev[2]); break;
 						}
 					}
+					else if (cur instanceof Screen) {
+						Screen sc = (Screen) cur;
+						switch (ev[0]) {
+							case 0: case 1: case 2: sc.handleKey(ev[0], ev[1]); break;
+							case 3: case 4: case 5: sc.handlePointer(ev[0], ev[1], ev[2]); break;
+						}
+					}
 					if (ev[0] == 6 && cur != null) cur.fireCommand(ev[1]);
 					if (ev[0] == 7) paintPending = true;
 				} catch (Throwable t) { System.err.println("event: " + t); }
 			}
+			Displayable c2 = current;
+			if (c2 instanceof Screen) { try { if (((Screen) c2).tick()) paintPending = true; } catch (Throwable t) {} if (c2 instanceof Form || c2 instanceof Alert || ((Screen) c2).ticker != null) { long now = System.currentTimeMillis(); if (now - lastAnim > 120) { lastAnim = now; paintPending = true; } } }
 			if (paintPending) { try { doPaint(); } catch (Throwable t) { System.err.println("paint: " + t); } }
 			try { Thread.sleep(8); } catch (InterruptedException e) {}
 		}

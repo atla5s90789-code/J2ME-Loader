@@ -35,6 +35,65 @@ public final class EngineHost {
 		paint.setColor(0xFFFFFFFF);
 	}
 
+	public volatile android.app.Activity activity;
+
+	/** Decodes JPEG/GIF/BMP/WebP; returns {w, h, argb...} or null. */
+	public int[] decodeImage(byte[] data) {
+		try {
+			Bitmap b = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length);
+			if (b == null) return null;
+			int w = b.getWidth(), h = b.getHeight();
+			int[] out = new int[2 + w * h];
+			out[0] = w;
+			out[1] = h;
+			b.getPixels(out, 2, w, 0, 0, w, h);
+			b.recycle();
+			return out;
+		} catch (Throwable t) {
+			return null;
+		}
+	}
+
+	/** Blocking text input dialog (called from the engine thread). Returns null when cancelled. */
+	public String prompt(String title, String init, int max, int cons) {
+		final android.app.Activity a = activity;
+		if (a == null) return null;
+		final String[] res = new String[1];
+		final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+		a.runOnUiThread(() -> {
+			try {
+				final android.widget.EditText et = new android.widget.EditText(a);
+				et.setText(init);
+				et.setSelection(et.getText().length());
+				int c = cons & 0xFFFF;
+				int it = android.text.InputType.TYPE_CLASS_TEXT;
+				if (c == 2) it = android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED;
+				else if (c == 5) it = android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED;
+				else if (c == 3) it = android.text.InputType.TYPE_CLASS_PHONE;
+				else if (c == 1) it = android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;
+				else if (c == 4) it = android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI;
+				if ((cons & 0x10000) != 0) it |= android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD;
+				et.setInputType(it);
+				if (max > 0 && max < 100000) et.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(max)});
+				new android.app.AlertDialog.Builder(a)
+						.setTitle(title == null || title.isEmpty() ? null : title)
+						.setView(et)
+						.setCancelable(false)
+						.setPositiveButton(android.R.string.ok, (d, w) -> { res[0] = et.getText().toString(); latch.countDown(); })
+						.setNegativeButton(android.R.string.cancel, (d, w) -> latch.countDown())
+						.show();
+			} catch (Throwable t) {
+				latch.countDown();
+			}
+		});
+		try {
+			latch.await();
+		} catch (InterruptedException e) {
+			return null;
+		}
+		return res[0];
+	}
+
 	/** Called once when the game needs an API the new engine lacks (e.g. M3G 3D). */
 	public volatile java.util.function.Consumer<String> onUnsupported;
 	private boolean unsupportedSent;

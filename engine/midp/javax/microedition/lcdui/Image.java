@@ -16,7 +16,7 @@ public class Image {
 	public static Image createImage(byte[] d, int off, int len) {
 		if (off < 0 || len < 0 || off + len > d.length) throw new ArrayIndexOutOfBoundsException();
 		int[] r = decode0(d, off, len);
-		if (r == null) throw new IllegalArgumentException("bad image data");
+		if (r == null) { StringBuffer sb = new StringBuffer("bad image data len=" + len + " head="); for (int k = 0; k < 12 && k < len; k++) sb.append(Integer.toHexString(d[off + k] & 255)).append(' '); throw new IllegalArgumentException(sb.toString()); }
 		Image i = new Image(r[0], r[1], false);
 		System.arraycopy(r, 2, i.pix, 0, i.pix.length);
 		return i;

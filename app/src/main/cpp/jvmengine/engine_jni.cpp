@@ -34,7 +34,7 @@ struct Engine {
 	JavaVM* jvm = nullptr;
 	jobject host = nullptr;
 	JNIEnv* env = nullptr;   // valid during a native call (all callbacks are synchronous)
-	jmethodID mGlyph, mDecode, mEncode, mLog, mAOpen, mAPlay, mAStop, mAClose, mAVol, mAPlaying;
+	jmethodID mDecImg, mPrompt, mGlyph, mDecode, mEncode, mLog, mAOpen, mAPlay, mAStop, mAClose, mAVol, mAPlaying;
 	bool started = false;
 	// memory search
 	int msize = 4; std::vector<u4> maddr; std::vector<i4> mprev;
@@ -107,6 +107,8 @@ FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmid
 	e->mDecode = env->GetMethodID(hc, "decode", "([BLjava/lang/String;)[C");
 	e->mEncode = env->GetMethodID(hc, "encode", "([CLjava/lang/String;)[B");
 	e->mLog = env->GetMethodID(hc, "log", "(ILjava/lang/String;)V");
+	e->mDecImg = env->GetMethodID(hc, "decodeImage", "([B)[I");
+	e->mPrompt = env->GetMethodID(hc, "prompt", "(Ljava/lang/String;Ljava/lang/String;II)Ljava/lang/String;");
 	e->mAOpen = env->GetMethodID(hc, "audioOpen", "([BLjava/lang/String;)I");
 	e->mAPlay = env->GetMethodID(hc, "audioPlay", "(II)V");
 	e->mAStop = env->GetMethodID(hc, "audioStop", "(I)V");
@@ -123,6 +125,32 @@ FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmid
 	vm.host.log = [e](int lv, const std::string& s) {
 		JNIEnv* en = e->env; if (!en) return;
 		jstring js = en->NewStringUTF(s.c_str()); en->CallVoidMethod(e->host, e->mLog, lv, js); en->DeleteLocalRef(js);
+	};
+	vm.host.decodeImage = [e](const u1* d, int n, int& w, int& h, std::vector<u4>& argb) -> bool {
+		JNIEnv* en = e->env; if (!en || !e->mDecImg) return false;
+		jbyteArray ja = en->NewByteArray(n); en->SetByteArrayRegion(ja, 0, n, (const jbyte*)d);
+		jintArray r = (jintArray)en->CallObjectMethod(e->host, e->mDecImg, ja);
+		en->DeleteLocalRef(ja);
+		if (en->ExceptionCheck()) { en->ExceptionClear(); return false; }
+		if (!r) return false;
+		jsize len = en->GetArrayLength(r);
+		if (len < 2) { en->DeleteLocalRef(r); return false; }
+		std::vector<jint> tmp(len); en->GetIntArrayRegion(r, 0, len, tmp.data()); en->DeleteLocalRef(r);
+		w = tmp[0]; h = tmp[1];
+		if (w <= 0 || h <= 0 || (long)w * h != len - 2) return false;
+		argb.assign((size_t)w * h, 0);
+		for (int i = 0; i < w * h; i++) argb[i] = (u4)tmp[2 + i];
+		return true;
+	};
+	vm.host.prompt = [e](const std::string& t, const std::string& i, int mx, int cons, std::string& out) -> bool {
+		JNIEnv* en = e->env; if (!en || !e->mPrompt) return false;
+		jstring jt = en->NewStringUTF(t.c_str()), ji = en->NewStringUTF(i.c_str());
+		jstring r = (jstring)en->CallObjectMethod(e->host, e->mPrompt, jt, ji, mx, cons);
+		en->DeleteLocalRef(jt); en->DeleteLocalRef(ji);
+		if (en->ExceptionCheck()) { en->ExceptionClear(); return false; }
+		if (!r) return false;
+		const char* c = en->GetStringUTFChars(r, nullptr); out = c ? c : ""; if (c) en->ReleaseStringUTFChars(r, c);
+		en->DeleteLocalRef(r); return true;
 	};
 	vm.host.loadClassBytes = [e](const std::string& n, std::vector<u1>& out, bool& isLib) {
 		std::string f = n + ".class";

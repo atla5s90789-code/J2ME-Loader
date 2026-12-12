@@ -179,6 +179,7 @@ struct HostCallbacks {
 	std::function<bool(const std::string& enc, const u1* d, int n, std::vector<u2>& out)> decode;
 	std::function<bool(const std::string& enc, const u2* c, int n, std::vector<u1>& out)> encode;
 	std::function<void(int code)> onExit;
+	std::function<bool(const std::string& title, const std::string& init, int max, int cons, std::string& out)> prompt;
 };
 
 // ---- the VM -------------------------------------------------------------------------------------

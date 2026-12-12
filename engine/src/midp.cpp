@@ -164,6 +164,9 @@ void registerMidpNatives(VM& vm) {
 	NAT("javax/microedition/lcdui/Display.flush0([III)V", {
 		vm.frames++;
 		if (vm.host.onFlush) vm.host.onFlush(arr(vm, a[0]), I(1), I(2)); })
+	NAT("javax/microedition/lcdui/Display.prompt0(Ljava/lang/String;Ljava/lang/String;II)Ljava/lang/String;", {
+		std::string out;
+		if (vm.host.prompt && vm.host.prompt(vm.stringToUtf8(a[0]), vm.stringToUtf8(a[1]), I(2), I(3), out)) a[0] = vm.newString(out); else a[0] = 0; })
 	NAT("javax/microedition/lcdui/Display.prop0(I)I", { a[0] = vm.host.screenProp ? vm.host.screenProp(I(0)) : 0; })
 	NAT("jvm/Boot.appProperty0(Ljava/lang/String;)Ljava/lang/String;", {
 		bool f = false; std::string v;

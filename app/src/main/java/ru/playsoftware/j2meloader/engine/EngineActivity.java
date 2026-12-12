@@ -92,6 +92,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		setContentView(root);
 		loadEnginePrefs();
 		host = new EngineHost(getCacheDir());
+		host.activity = this;
 
 		loop = new Thread(this::engineLoop, "J2ME-Engine");
 		loop.start();
@@ -207,6 +208,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 			handle = 0;
 			if (h != 0) NativeEngine.nDestroy(h);
 			host.releaseAll();
+			host.activity = null;
 		}
 	}
 

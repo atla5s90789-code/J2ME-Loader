@@ -123,7 +123,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				byte[] b = new byte[4096];
 				int n;
 				while ((n = in.read(b)) > 0) bo.write(b, 0, n);
-				for (String line : bo.toString("UTF-8").split("\r?\n")) {
+				for (String line : bo.toString("UTF-8").replaceAll("\r?\n ", "").split("\r?\n")) {
 					if (line.startsWith("MIDlet-1:")) {
 						String[] p = line.substring(9).split(",");
 						if (p.length >= 3) return p[2].trim();
@@ -268,7 +268,12 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	private void drawFrame() {
 		if (!surfaceReady) return;
 		SurfaceHolder holder = surface.getHolder();
-		Canvas c = holder.lockCanvas();
+		Canvas c = null;
+		try {
+			c = holder.lockCanvas();
+		} catch (Throwable t) {
+			return; // surface released while minimising
+		}
 		if (c == null) return;
 		try {
 			c.drawColor(Color.BLACK);
@@ -278,8 +283,9 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 					c.drawBitmap(frameBmp, null, dst, paint);
 				}
 			}
+		} catch (Throwable ignored) {
 		} finally {
-			holder.unlockCanvasAndPost(c);
+			try { holder.unlockCanvasAndPost(c); } catch (Throwable ignored) { }
 		}
 	}
 
@@ -291,6 +297,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 
 	@Override
 	public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
+		surfaceReady = true;
+		requestDraw();
 	}
 
 	@Override
@@ -301,9 +309,25 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	// ---- input -----------------------------------------------------------------------------
 	@Override
 	public void onKey(int type, int code) {
-		long h = handle;
-		if (h != 0) NativeEngine.nEvent(h, type, code, 0);
+		// Games that poll key state once per tick miss taps shorter than a tick, so a key is held at least MIN_HOLD_MS.
+		long now = System.nanoTime() / 1_000_000L;
+		long at;
+		synchronized (keyNotBefore) {
+			Long nb = keyNotBefore.get(code);
+			at = Math.max(now, nb == null ? 0 : nb);
+			keyNotBefore.put(code, type == 0 ? at + MIN_HOLD_MS : at + 5);
+		}
+		long delay = at - now;
+		final int t = type, c = code;
+		keyExec.schedule(() -> {
+			long h = handle;
+			if (h != 0) NativeEngine.nEvent(h, t, c, 0);
+		}, delay, java.util.concurrent.TimeUnit.MILLISECONDS);
 	}
+
+	private static final int MIN_HOLD_MS = 70;
+	private final java.util.HashMap<Integer, Long> keyNotBefore = new java.util.HashMap<>();
+	private final java.util.concurrent.ScheduledExecutorService keyExec = java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
 
 	@Override
 	public void onPointer(int type, int x, int y) {
@@ -592,11 +616,13 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		super.onResume();
 		host.pauseAudio(false);
 		paused = false;
+		requestDraw();
 	}
 
 	@Override
 	protected void onDestroy() {
 		running = false;
+		keyExec.shutdownNow();
 		SaveStateManager.setSubdir("");
 		super.onDestroy();
 	}

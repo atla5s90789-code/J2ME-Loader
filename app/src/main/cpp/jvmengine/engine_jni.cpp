@@ -50,6 +50,7 @@ std::string rmsPath(Engine* e, const std::string& n) {
 void persistRms(Engine* e, const std::string& name) {
 	auto it = e->rms.find(name);
 	std::string p = rmsPath(e, name);
+	if (e->vm.host.log) e->vm.host.log(1, "RMS " + std::string(it == e->rms.end() ? "delete " : "write ") + name + (it == e->rms.end() ? "" : " (" + std::to_string(it->second.size()) + " bytes)"));
 	if (it == e->rms.end()) { remove(p.c_str()); return; }
 	FILE* f = fopen(p.c_str(), "wb"); if (!f) return;
 	u4 nl = (u4)name.size(); fwrite(&nl, 4, 1, f); fwrite(name.data(), 1, nl, f);
@@ -118,7 +119,15 @@ FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmid
 	e->env = env;
 	if (!e->lib.open(libp)) { LOG("cannot open engine lib %s", libp.c_str()); env->DeleteGlobalRef(e->host); delete e; return 0; }
 	if (!e->app.open(appp)) { LOG("cannot open app jar %s", appp.c_str()); env->DeleteGlobalRef(e->host); delete e; return 0; }
-	std::vector<u1> mf; if (e->app.read("META-INF/MANIFEST.MF", mf)) e->manifest.assign(mf.begin(), mf.end());
+	std::vector<u1> mf; if (e->app.read("META-INF/MANIFEST.MF", mf)) {
+		std::string raw(mf.begin(), mf.end()), un;
+		for (size_t i = 0; i < raw.size(); i++) {
+			if (raw[i] == '\r' && i + 2 < raw.size() && raw[i + 1] == '\n' && raw[i + 2] == ' ') { i += 2; continue; }
+			if (raw[i] == '\n' && i + 1 < raw.size() && raw[i + 1] == ' ') { i += 1; continue; }
+			un += raw[i];
+		}
+		e->manifest = un;
+	}
 	loadRmsDir(e);
 
 	VM& vm = e->vm;
@@ -168,6 +177,8 @@ FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmid
 			std::string key = k.substr(4) + ": ", m = "\n" + e->manifest;
 			size_t p = m.find("\n" + key);
 			if (p != std::string::npos) { size_t b = p + 1 + key.size(), en = m.find_first_of("\r\n", b); return m.substr(b, en - b); }
+			// Gameloft titles read JAD-only attributes and crash on null
+			if (k.compare(4, 12, "URL-TEMPLATE") == 0) return "";
 			f = false; return "";
 		}
 		if (k == "microedition.platform") return "Nokia6233/05.10";

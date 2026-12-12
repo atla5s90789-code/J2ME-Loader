@@ -242,6 +242,37 @@ void registerM3gNatives(VM& vm) {
 			if (ws[v] > 0) { float k = 1.f / ws[v]; out[v * 3] *= k; out[v * 3 + 1] *= k; out[v * 3 + 2] *= k; }
 			else { out[v * 3] = rest[v * 3]; out[v * 3 + 1] = rest[v * 3 + 1]; out[v * 3 + 2] = rest[v * 3 + 2]; }
 		} })
+	NAT("javax/microedition/m3g/Transform.mul([F[F[F)V", {
+		if (!a[0] || !a[1] || !a[2]) { vm.throwNew(t, "java/lang/NullPointerException"); return; }
+		if (vm.arrLen(a[0]) < 16 || vm.arrLen(a[1]) < 16 || vm.arrLen(a[2]) < 16) { vm.throwNew(t, "java/lang/ArrayIndexOutOfBoundsException"); return; }
+		const float* A = (const float*)vm.arrData(a[0]); const float* B = (const float*)vm.arrData(a[1]);
+		float R[16];
+		for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) {
+			volatile float p0 = A[i * 4] * B[j], p1 = A[i * 4 + 1] * B[4 + j], p2 = A[i * 4 + 2] * B[8 + j], p3 = A[i * 4 + 3] * B[12 + j];
+			float s01 = p0 + p1; float s012 = s01 + p2; R[i * 4 + j] = s012 + p3;   // same association as the Java version
+		}
+		memcpy(vm.arrData(a[2]), R, sizeof R); })
+	NAT("javax/microedition/m3g/Transform.inv0([F[F)Z", {
+		if (!a[0] || !a[1]) { vm.throwNew(t, "java/lang/NullPointerException"); return; }
+		if (vm.arrLen(a[0]) < 16 || vm.arrLen(a[1]) < 16) { vm.throwNew(t, "java/lang/ArrayIndexOutOfBoundsException"); return; }
+		const float* s = (const float*)vm.arrData(a[0]);
+		float A[32];
+		for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { A[i * 8 + j] = s[i * 4 + j]; A[i * 8 + 4 + j] = i == j ? 1.f : 0.f; }
+		bool ok = true;
+		for (int c = 0; c < 4 && ok; c++) {
+			int p = c; float best = std::fabs(A[c * 8 + c]);
+			for (int r = c + 1; r < 4; r++) if (std::fabs(A[r * 8 + c]) > best) { best = std::fabs(A[r * 8 + c]); p = r; }
+			if (best < 1e-12f) { ok = false; break; }
+			if (p != c) for (int k = 0; k < 8; k++) { float tt = A[c * 8 + k]; A[c * 8 + k] = A[p * 8 + k]; A[p * 8 + k] = tt; }
+			float d = 1.f / A[c * 8 + c];
+			for (int k = 0; k < 8; k++) A[c * 8 + k] *= d;
+			for (int r = 0; r < 4; r++) if (r != c) {
+				float f = A[r * 8 + c];
+				if (f != 0.f) for (int k = 0; k < 8; k++) { volatile float pr = f * A[c * 8 + k]; A[r * 8 + k] -= pr; }
+			}
+		}
+		if (ok) { float* o = (float*)vm.arrData(a[1]); for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) o[i * 4 + j] = A[i * 8 + 4 + j]; }
+		a[0] = ok ? 1 : 0; })
 	NAT("javax/microedition/m3g/Graphics3D.axpy0([F[FF)V", {
 		float* o = (float*)vm.arrData(a[0]); const float* s = (const float*)vm.arrData(a[1]); float w = F(a[2]);
 		int n = std::min(vm.arrLen(a[0]), vm.arrLen(a[1]));

@@ -16,7 +16,51 @@ u4 slotOf(Class* c, const char* n) {
 }
 }  // namespace
 
+// K.O. Legends (Gameloft) decodes its animation data with a Java adaptive range decoder (m.ad); run it natively.
+static bool koSlots(VM& vm, u4& L, u4& M, u4& N, u4& O, u4& P) {
+	static VM* cv = nullptr; static bool ok = false; static u4 sl[5];
+	if (cv != &vm) {
+		cv = &vm; ok = false;
+		for (Class* c : vm.classes) {
+			if (!c || c->name != "m") continue;
+			int found = 0;
+			for (auto& f : c->fields) {
+				if (!(f.access & 8)) continue;
+				if (f.name == "eL" && f.desc == "[S") { sl[0] = f.slot; found |= 1; }
+				else if (f.name == "eM" && f.desc == "[B") { sl[1] = f.slot; found |= 2; }
+				else if (f.name == "eN" && f.desc == "I") { sl[2] = f.slot; found |= 4; }
+				else if (f.name == "eO" && f.desc == "J") { sl[3] = f.slot; found |= 8; }
+				else if (f.name == "eP" && f.desc == "J") { sl[4] = f.slot; found |= 16; }
+			}
+			ok = found == 31; break;
+		}
+	}
+	L = sl[0]; M = sl[1]; N = sl[2]; O = sl[3]; P = sl[4]; return ok;
+}
+
 void registerArmNatives(VM& vm) {
+	vm.registerNative("m.ad(I)I", [](VM& vm, Thread& t, u4* a) {
+		u4 sL, sM, sN, sO, sP;
+		if (!koSlots(vm, sL, sM, sN, sO, sP)) { vm.throwNew(t, "java/lang/InternalError"); return; }
+		Ref L = *vm.staticPtr(sL), M = *vm.staticPtr(sM);
+		i4 idx = (i4)a[0];
+		if (!L || !M) { vm.throwNew(t, "java/lang/NullPointerException"); return; }
+		if (idx < 0 || idx >= vm.arrLen(L)) { vm.throwNew(t, "java/lang/ArrayIndexOutOfBoundsException"); return; }
+		int16_t* ls = (int16_t*)vm.arrData(L);
+		u4* pO = vm.staticPtr(sO); u4* pP = vm.staticPtr(sP);
+		int64_t o = (int64_t)((u8)pO[0] | ((u8)pO[1] << 32)), r = (int64_t)((u8)pP[0] | ((u8)pP[1] << 32));
+		int p = (u2)ls[idx];
+		int64_t bound = (r >> 11) * (int64_t)p;
+		int bit;
+		if (o < bound) { r = bound; p += (2048 - p) >> 5; bit = 0; }
+		else { r -= bound; o -= bound; p -= p >> 5; bit = 1; }
+		if (r < 16777216) {
+			u4* pN = vm.staticPtr(sN); i4 n = (i4)pN[0];
+			if (n < 0 || n >= vm.arrLen(M)) { vm.throwNew(t, "java/lang/ArrayIndexOutOfBoundsException"); return; }
+			o = (int64_t)(((u8)o << 8) | ((u1*)vm.arrData(M))[n]); pN[0] = (u4)(n + 1); r = (int64_t)((u8)r << 8);
+		}
+		pO[0] = (u4)(u8)o; pO[1] = (u4)((u8)o >> 32); pP[0] = (u4)(u8)r; pP[1] = (u4)((u8)r >> 32);
+		ls[idx] = (int16_t)p; a[0] = (u4)bit; });
 	vm.registerNative("emu/Arm.run()V", [](VM& vm, Thread& t, u4* a) {
 		Ref self = a[0];
 		Class* c = vm.classes[vm.hdr(self)->cls];

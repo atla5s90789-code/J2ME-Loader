@@ -3,7 +3,8 @@ public class Transform {
 	final float[] m = new float[16];
 	public Transform() { setIdentity(); }
 	public Transform(Transform t) { set(t); }
-	public void setIdentity() { for (int i = 0; i < 16; i++) m[i] = (i % 5 == 0) ? 1f : 0f; }
+	private static final float[] ID = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+	public void setIdentity() { System.arraycopy(ID, 0, m, 0, 16); }
 	public void set(Transform t) { System.arraycopy(t.m, 0, m, 0, 16); }
 	public void set(float[] a) { if (a == null) throw new NullPointerException(); if (a.length < 16) throw new IllegalArgumentException(); System.arraycopy(a, 0, m, 0, 16); }
 	public void get(float[] a) { if (a == null) throw new NullPointerException(); if (a.length < 16) throw new IllegalArgumentException(); System.arraycopy(m, 0, a, 0, 16); }
@@ -13,7 +14,9 @@ public class Transform {
 			r[i * 4 + j] = a[i * 4] * b[j] + a[i * 4 + 1] * b[4 + j] + a[i * 4 + 2] * b[8 + j] + a[i * 4 + 3] * b[12 + j];
 		System.arraycopy(r, 0, o, 0, 16);
 	}
-	static boolean inv(float[] s, float[] o) {
+	static boolean inv(float[] s, float[] o) { return inv0(s, o); }
+	static native boolean inv0(float[] s, float[] o);
+	static boolean invJava(float[] s, float[] o) {
 		float[] a = new float[32];
 		for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { a[i * 8 + j] = s[i * 4 + j]; a[i * 8 + 4 + j] = i == j ? 1f : 0f; }
 		for (int c = 0; c < 4; c++) {

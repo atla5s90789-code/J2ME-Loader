@@ -129,7 +129,15 @@ Monitor* VM::findMonitor(Ref obj, bool create) {
 bool VM::monitorEnter(Thread& t, Ref obj) {
 	Monitor* m = findMonitor(obj, true);
 	if (!m) return true;
-	if (m->count == 0) { m->owner = t.id; m->count = 1; return true; }
+	if (m->count == 0) {
+		if (handoffObj == obj && handoffTid != t.id) {
+			Thread& w = threads[handoffTid];
+			if ((w.state == TS_BLOCKED || w.state == TS_RUNNABLE) && (w.waitObj == obj || w.state == TS_RUNNABLE)) return false;  // fairness: a longer waiter goes first
+			handoffObj = 0;
+		}
+		if (handoffObj == obj) handoffObj = 0;
+		m->owner = t.id; m->count = 1; return true;
+	}
 	if (m->owner == t.id) { m->count++; return true; }
 	return false;
 }
@@ -137,7 +145,13 @@ bool VM::monitorEnter(Thread& t, Ref obj) {
 void VM::monitorExit(Thread& t, Ref obj) {
 	Monitor* m = findMonitor(obj, false);
 	if (!m || m->owner != t.id) return;
-	if (--m->count == 0) { m->owner = 0; m->obj = MON_TOMB; }
+	if (--m->count == 0) {
+		m->owner = 0; m->obj = MON_TOMB;
+		for (int k = 1; k < MAX_THREADS; k++) {   // hand the lock to a thread that has been waiting for it
+			Thread& w = threads[(t.id + k) % MAX_THREADS];
+			if (w.id != t.id && w.id != 0 && w.state == TS_BLOCKED && w.waitObj == obj && !w.reacq) { handoffObj = obj; handoffTid = w.id; break; }
+		}
+	}
 }
 
 static Ref multiNew(VM& vm, Class* ac, const i4* dims, int nd) {

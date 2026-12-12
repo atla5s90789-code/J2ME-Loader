@@ -20,10 +20,11 @@ public class Loader {
 		try { return new Loader.Parse(data, offset).run(); }
 		catch (ArrayIndexOutOfBoundsException e) { throw new IOException("truncated M3G data"); }
 	}
+	static String hexAt(byte[] d, int a, int n) { StringBuffer h = new StringBuffer(); for (int q = Math.max(a, 0); q < a + n && q < d.length; q++) h.append(Integer.toHexString((d[q] & 255) | 256).substring(1)).append(' '); return h.toString(); }
 	static final class Parse {
-		final byte[] d; int p;
+		final byte[] d; int p; final int off0; int fileEnd;
 		final Vector objs = new Vector(), refd = new Vector();
-		Parse(byte[] data, int off) { d = data; p = off; }
+		Parse(byte[] data, int off) { d = data; p = off; off0 = off; fileEnd = data.length; }
 		int u8() { return d[p++] & 255; }
 		int u16() { int v = (d[p] & 255) | ((d[p + 1] & 255) << 8); p += 2; return v; }
 		int i32() { int v = (d[p] & 255) | ((d[p + 1] & 255) << 8) | ((d[p + 2] & 255) << 16) | ((d[p + 3] & 255) << 24); p += 4; return v; }
@@ -42,7 +43,7 @@ public class Loader {
 			byte[] id = {(byte) 0xAB, 0x4A, 0x53, 0x52, 0x31, 0x38, 0x34, (byte) 0xBB, 0x0D, 0x0A, 0x1A, 0x0A};
 			for (int i = 0; i < 12; i++) if (d[p + i] != id[i]) throw new IOException("not an M3G file");
 			p += 12;
-			while (p + 13 <= d.length) {
+			while (p + 13 <= fileEnd) {
 				int comp = u8(), total = i32(), unc = i32();
 				int payloadLen = total - 13;
 				byte[] buf; int start;
@@ -61,6 +62,7 @@ public class Loader {
 					Object3D o;
 					int bodyStart = sub.p;
 					try { o = sub.object(type, next); }
+					catch (RuntimeException rex) { throw new IOException("truncated M3G data [type " + type + " len " + len + " p " + sub.p + " size " + sub.d.length + " start " + bodyStart + " hx " + hexAt(sub.d, bodyStart - 40, 60) + "]"); }
 					catch (IOException ex) {
 						StringBuffer hx = new StringBuffer();
 						for (int q = bodyStart; q < next && q < bodyStart + 64; q++) { int v = sub.d[q] & 255; hx.append(Integer.toHexString(v | 256).substring(1)).append(' '); }
@@ -104,7 +106,7 @@ public class Loader {
 		}
 		Object3D object(int type, int end) throws IOException {
 			switch (type) {
-				case 0: { u8(); u8(); bool(); i32(); i32(); while (d[p++] != 0) { } return null; }
+				case 0: { u8(); u8(); bool(); int tot = i32(); i32(); if (tot > 0 && off0 + tot <= d.length) fileEnd = off0 + tot; while (d[p++] != 0) { } return null; }
 				case 255: { return null; }
 				case 1: { AnimationController c = new AnimationController(); base(c); c.speed = f(); c.weight = f(); c.start = i32(); c.end = i32(); c.refSeq = f(); c.refWorld = i32(); return c; }
 				case 2: {

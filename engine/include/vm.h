@@ -281,6 +281,7 @@ struct VM {
 	bool execute(Thread& t, u4 budget);
 	bool pushFrame(Thread& t, Method* m, u4 argBase);
 	bool initClass(Thread& t, Class* c);   // returns true if already initialized; else pushed <clinit>
+	Ref handoffObj = 0; u4 handoffTid = 0;
 	bool monitorEnter(Thread& t, Ref obj);
 	bool assignable(Class* from, Class* to);
 	Class* resolveClass(Class* c, u2 idx);

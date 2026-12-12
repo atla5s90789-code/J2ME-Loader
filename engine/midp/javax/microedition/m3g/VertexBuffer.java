@@ -7,8 +7,8 @@ public class VertexBuffer extends Object3D {
 	private void chk(VertexArray a) { if (count >= 0 && a.getVertexCount() != count) throw new IllegalArgumentException(); }
 	private void upd() { count = -1; if (pos != null) count = pos.n; else if (nor != null) count = nor.n; else if (col != null) count = col.n; else for (int i = 0; i < 8; i++) if (tex[i] != null) { count = tex[i].n; break; } }
 	public void setPositions(VertexArray a, float scale, float[] bias) {
-		if (a != null) { if (a.comps != 3 || (bias == null || bias.length < 3)) throw new IllegalArgumentException(); }
-		pos = a; pScale = scale; if (bias != null) { pBias[0] = bias[0]; pBias[1] = bias[1]; pBias[2] = bias[2]; } upd();
+		if (a != null) { if (a.comps != 3 || (bias != null && bias.length < 3)) throw new IllegalArgumentException(); }
+		pos = a; pScale = scale; if (bias != null) { pBias[0] = bias[0]; pBias[1] = bias[1]; pBias[2] = bias[2]; } else { pBias[0] = 0; pBias[1] = 0; pBias[2] = 0; } upd();
 	}
 	public void setNormals(VertexArray a) { if (a != null && a.comps != 3) throw new IllegalArgumentException(); nor = a; upd(); }
 	public void setColors(VertexArray a) { if (a != null && (a.size != 1 || (a.comps != 3 && a.comps != 4))) throw new IllegalArgumentException(); col = a; upd(); }

@@ -108,7 +108,7 @@ bool VM::restoreRaw(const std::vector<u1>& in) {
 	internRoots = sIntern; internMap.clear();
 	for (Ref s : internRoots) internMap[stringToUtf8(s)] = s;
 	for (size_t i = 1; i < classes.size(); i++) for (CpEntry& e : classes[i]->cp) e.internRef = 0;
-	pins.clear(); yieldNow = false;
+	pins.clear(); yieldNow = false; handoffObj = 0;
 	rmsGen = (int)((u4)rmsGen * 1664525u + 1013904223u + (u4)clock());  // RMS caches inside the restored memory are stale w.r.t. the files on disk
 	return true;
 }

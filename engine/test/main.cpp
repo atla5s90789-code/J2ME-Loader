@@ -51,6 +51,7 @@ int main(int argc, char** argv) {
 			size_t p = m.find("\n" + key);
 			if (p == std::string::npos && m.compare(0, key.size(), key) == 0) p = (size_t)-1;
 			if (p != std::string::npos) { size_t b = p + 1 + (p == (size_t)-1 ? 0 : key.size()); if (p == (size_t)-1) b = key.size(); size_t e = m.find_first_of("\r\n", b); return m.substr(b, e - b); }
+			if (k.compare(4, 11, "URL-ORANGE") == 0 || k.compare(4, 11, "IGP-VERSION") == 0 || k.compare(4, 6, "IGP-BS") == 0) return "0";
 			if (k.compare(4, 4, "URL-") == 0 || k.compare(4, 4, "IGP-") == 0) return "";
 			f = false; return "";
 		}
@@ -100,7 +101,7 @@ int main(int argc, char** argv) {
 		for (int step = from; step < 100000; step++) {
 			feedKeys();
 			if ((int)vm->now >= maxMs) break;
-			vm->run(200000);
+			vm->run(getenv("BUDGET") ? atoi(getenv("BUDGET")) : 200000);
 			if (getenv("PROFILE")) for (int ti = 0; ti < MAX_THREADS; ti++) { Thread& th = vm->threads[ti]; if (th.state == 0 || th.nframes == 0) continue; Method* m = vm->methodsById[th.frames[th.nframes - 1].method]; prof[ti][m->cls->name + "." + m->name + m->desc + " pc=" + std::to_string(th.frames[th.nframes - 1].pc / 16 * 16)]++; }
 			if (!vm->hasRunnable()) {
 				u4 w;
@@ -113,7 +114,7 @@ int main(int argc, char** argv) {
 	if (getenv("REWIND")) {
 		Rewind rw(20, 4); std::vector<u4> hashes;
 		for (int step = 0; step < 120; step++) {
-			feedKeys(); vm->run(200000); vm->now += 10;
+			feedKeys(); vm->run(getenv("BUDGET") ? atoi(getenv("BUDGET")) : 200000); vm->now += 10;
 			if (step % 10 == 9) { rw.push(*vm); hashes.push_back(vm->stateHash()); }
 		}
 		size_t sz = rw.size(); int bad = 0;
@@ -128,7 +129,7 @@ int main(int argc, char** argv) {
 	}
 	int snapAt = getenv("SNAP_AT") ? atoi(getenv("SNAP_AT")) : -1;
 	if (snapAt >= 0) {
-		for (int step = 0; step < snapAt; step++) { vm->run(200000); vm->now += 10; }
+		for (int step = 0; step < snapAt; step++) { vm->run(getenv("BUDGET") ? atoi(getenv("BUDGET")) : 200000); vm->now += 10; }
 		std::vector<u1> st; vm->saveState(st);
 		fprintf(stderr, "snapshot: %zu bytes compressed, hash=%08x\n", st.size(), vm->stateHash());
 		size_t mark = outLog.size();

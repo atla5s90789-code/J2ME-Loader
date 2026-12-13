@@ -178,6 +178,7 @@ FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmid
 			size_t p = m.find("\n" + key);
 			if (p != std::string::npos) { size_t b = p + 1 + key.size(), en = m.find_first_of("\r\n", b); return m.substr(b, en - b); }
 			// Gameloft titles read JAD-only attributes and crash on null
+			if (k.compare(4, 11, "URL-ORANGE") == 0 || k.compare(4, 11, "IGP-VERSION") == 0 || k.compare(4, 6, "IGP-BS") == 0) return "0";
 			if (k.compare(4, 4, "URL-") == 0 || k.compare(4, 4, "IGP-") == 0) return "";
 			f = false; return "";
 		}

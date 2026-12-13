@@ -310,12 +310,18 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	@Override
 	public void onKey(int type, int code) {
 		// Games that poll key state once per tick miss taps shorter than a tick, so a key is held at least MIN_HOLD_MS.
+		// All events keep their original global order (a release must never be overtaken by a later press).
 		long now = System.nanoTime() / 1_000_000L;
 		long at;
-		synchronized (keyNotBefore) {
-			Long nb = keyNotBefore.get(code);
-			at = Math.max(now, nb == null ? 0 : nb);
-			keyNotBefore.put(code, type == 0 ? at + MIN_HOLD_MS : at + 5);
+		synchronized (keyPressAt) {
+			at = Math.max(now, keyLastAt);
+			if (type == 0) {
+				keyPressAt.put(code, at);
+			} else if (type == 1) {
+				Long pa = keyPressAt.get(code);
+				if (pa != null) at = Math.max(at, pa + MIN_HOLD_MS);
+			}
+			keyLastAt = at;
 		}
 		long delay = at - now;
 		final int t = type, c = code;
@@ -325,8 +331,9 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		}, delay, java.util.concurrent.TimeUnit.MILLISECONDS);
 	}
 
+	private long keyLastAt;
+	private final java.util.HashMap<Integer, Long> keyPressAt = new java.util.HashMap<>();
 	private static final int MIN_HOLD_MS = 70;
-	private final java.util.HashMap<Integer, Long> keyNotBefore = new java.util.HashMap<>();
 	private final java.util.concurrent.ScheduledExecutorService keyExec = java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
 
 	@Override

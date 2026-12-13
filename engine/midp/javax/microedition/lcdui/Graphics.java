@@ -107,5 +107,25 @@ public class Graphics {
 	}
 	public void drawChar(char c, int x, int y, int anchor) { drawString(String.valueOf(c), x, y, anchor); }
 	public void drawChars(char[] d, int off, int len, int x, int y, int anchor) { drawString(new String(d, off, len), x, y, anchor); }
-	public void copyArea(int sx, int sy, int w, int h, int dx, int dy, int anchor) {}
+	public void copyArea(int sx, int sy, int w, int h, int dx, int dy, int anchor) {
+		if (w <= 0 || h <= 0) return;
+		sx += tx; sy += ty;
+		int ddx = alignX(dx, w, anchor) + tx, ddy = alignY(dy, h, anchor, 0) + ty;
+		// source rect clipped to the surface
+		int cx0 = sx < 0 ? 0 : sx, cy0 = sy < 0 ? 0 : sy;
+		int cx1 = sx + w > pw ? pw : sx + w, cy1 = sy + h > ph ? ph : sy + h;
+		if (cx1 <= cx0 || cy1 <= cy0) return;
+		int cw = cx1 - cx0, chh = cy1 - cy0;
+		int[] tmp = new int[cw * chh];
+		for (int r = 0; r < chh; r++) System.arraycopy(pix, (cy0 + r) * pw + cx0, tmp, r * cw, cw);
+		int ox = ddx + (cx0 - sx), oy = ddy + (cy0 - sy);
+		int kx0 = x0(), ky0 = y0(), kx1 = x1(), ky1 = y1();
+		for (int r = 0; r < chh; r++) {
+			int y = oy + r;
+			if (y < ky0 || y >= ky1) continue;
+			int xs = ox < kx0 ? kx0 : ox, xe = ox + cw > kx1 ? kx1 : ox + cw;
+			if (xe <= xs) continue;
+			System.arraycopy(tmp, r * cw + (xs - ox), pix, y * pw + xs, xe - xs);
+		}
+	}
 }

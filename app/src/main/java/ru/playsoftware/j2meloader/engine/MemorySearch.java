@@ -5,7 +5,10 @@ import android.app.AlertDialog;
 import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -13,6 +16,9 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.util.concurrent.ConcurrentLinkedQueue;
 
@@ -33,6 +39,7 @@ public final class MemorySearch {
 	private final ConcurrentLinkedQueue<Runnable> engine;
 	private final Handle handle;
 	private final Runnable onClose;
+	private final String appPath;
 	private EditText value;
 	private Spinner size;
 	private TextView status;
@@ -42,12 +49,63 @@ public final class MemorySearch {
 	private static int sSize = 4;
 	private static boolean sScanned;
 
-	private MemorySearch(Activity a, ConcurrentLinkedQueue<Runnable> engine, Handle handle, Runnable onClose) {
-		this.a = a; this.th = EngineTheme.get(a); this.engine = engine; this.handle = handle; this.onClose = onClose;
+	private MemorySearch(Activity a, String appPath, ConcurrentLinkedQueue<Runnable> engine, Handle handle, Runnable onClose) {
+		this.appPath = appPath; this.a = a; this.th = EngineTheme.get(a); this.engine = engine; this.handle = handle; this.onClose = onClose;
 	}
 
-	public static void show(Activity a, ConcurrentLinkedQueue<Runnable> engineTasks, Handle handle, Runnable onClose) {
-		new MemorySearch(a, engineTasks, handle, onClose).build();
+	public static void show(Activity a, String appPath, ConcurrentLinkedQueue<Runnable> engineTasks, Handle handle, Runnable onClose) {
+		new MemorySearch(a, appPath, engineTasks, handle, onClose).build();
+	}
+
+	// ---- saved cheat list (per game, survives closing the game) ----
+	private static final class Cheat {
+		String name; int addr, size, val; boolean on;
+	}
+
+	private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("engine_cheats", Context.MODE_PRIVATE); }
+
+	private static java.util.List<Cheat> loadCheats(Context c, String key) {
+		java.util.ArrayList<Cheat> out = new java.util.ArrayList<>();
+		try {
+			JSONArray arr = new JSONArray(prefs(c).getString(key, "[]"));
+			for (int i = 0; i < arr.length(); i++) {
+				JSONObject o = arr.getJSONObject(i);
+				Cheat ch = new Cheat();
+				ch.name = o.optString("n", ""); ch.addr = o.optInt("a"); ch.size = o.optInt("s", 4);
+				ch.val = o.optInt("v"); ch.on = o.optBoolean("f");
+				out.add(ch);
+			}
+		} catch (Exception ignored) { }
+		return out;
+	}
+
+	private static void saveCheats(Context c, String key, java.util.List<Cheat> list) {
+		try {
+			JSONArray arr = new JSONArray();
+			for (Cheat ch : list) {
+				JSONObject o = new JSONObject();
+				o.put("n", ch.name); o.put("a", ch.addr); o.put("s", ch.size); o.put("v", ch.val); o.put("f", ch.on);
+				arr.put(o);
+			}
+			prefs(c).edit().putString(key, arr.toString()).apply();
+		} catch (Exception ignored) { }
+	}
+
+	/** Re-applies (freezes) every cheat that was left switched on. Call on the engine thread. */
+	public static int applySaved(Context c, String appPath, long handle) {
+		int n = 0;
+		for (Cheat ch : loadCheats(c, appPath)) {
+			if (!ch.on) continue;
+			NativeEngine.nMemSet(handle, ch.addr, ch.size, ch.val);
+			NativeEngine.nMemFreeze(handle, ch.addr, ch.size, ch.val, true);
+			n++;
+		}
+		return n;
+	}
+
+	public static boolean hasActiveSaved(Context c, String appPath) {
+		for (Cheat ch : loadCheats(c, appPath)) if (ch.on) return true;
+		return false;
 	}
 
 	private Button btn(String t, View.OnClickListener l) {
@@ -91,6 +149,7 @@ public final class MemorySearch {
 		}
 		root.addView(r2);
 		root.addView(r3);
+		root.addView(btn("Daftar cheat tersimpan (" + loadCheats(a, appPath).size() + ")", v -> showCheatList()));
 		status = new TextView(a);
 		status.setPadding(0, 12, 0, 8);
 		status.setText("Belum ada scan");
@@ -167,18 +226,114 @@ public final class MemorySearch {
 	}
 
 	private void edit(int addr, int val) {
+		LinearLayout box = new LinearLayout(a);
+		box.setOrientation(LinearLayout.VERTICAL);
+		box.setPadding(32, 8, 32, 0);
 		EditText e = new EditText(a);
 		e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
 		e.setText(String.valueOf(val));
+		box.addView(e);
+		box.addView(btn("Simpan ke daftar cheat", v -> {
+			int nv;
+			try { nv = Integer.parseInt(e.getText().toString().trim()); } catch (NumberFormatException ex) { nv = val; }
+			askName(addr, nv);
+		}));
 		new AlertDialog.Builder(a, th.light ? AlertDialog.THEME_DEVICE_DEFAULT_LIGHT : AlertDialog.THEME_DEVICE_DEFAULT_DARK)
 				.setTitle(String.format("Alamat 0x%06X", addr))
-				.setView(e)
+				.setView(box)
 				.setPositiveButton("Ubah", (d, w) -> apply(addr, e, false))
 				.setNeutralButton("Ubah + kunci", (d, w) -> apply(addr, e, true))
 				.setNegativeButton("Lepas kunci", (d, w) -> engine.add(() -> {
 					long h = handle.get();
 					if (h != 0) { NativeEngine.nMemFreeze(h, addr, sSize, 0, false); show(-1 + 0); }
 				}))
+				.show();
+	}
+
+	private void askName(int addr, int val) {
+		EditText n = new EditText(a);
+		n.setHint("Nama cheat (mis. Nyawa)");
+		new AlertDialog.Builder(a, th.light ? AlertDialog.THEME_DEVICE_DEFAULT_LIGHT : AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+				.setTitle("Simpan ke daftar")
+				.setView(n)
+				.setPositiveButton("Simpan", (d, w) -> {
+					java.util.List<Cheat> l = loadCheats(a, appPath);
+					Cheat ch = null;
+					for (Cheat c : l) if (c.addr == addr && c.size == sSize) ch = c;
+					if (ch == null) { ch = new Cheat(); l.add(ch); }
+					String nm = n.getText().toString().trim();
+					ch.name = nm.isEmpty() ? String.format("Cheat 0x%06X", addr) : nm;
+					ch.addr = addr; ch.size = sSize; ch.val = val; ch.on = false;
+					saveCheats(a, appPath, l);
+					Toast.makeText(a, "Tersimpan di daftar cheat", Toast.LENGTH_SHORT).show();
+				})
+				.setNegativeButton("Batal", null)
+				.show();
+	}
+
+	private void showCheatList() {
+		final java.util.List<Cheat> l = loadCheats(a, appPath);
+		LinearLayout box = new LinearLayout(a);
+		box.setOrientation(LinearLayout.VERTICAL);
+		box.setPadding(24, 8, 24, 0);
+		if (l.isEmpty()) {
+			TextView t = new TextView(a);
+			t.setText("Daftar kosong. Cari alamat, ketuk hasilnya, lalu pilih \"Simpan ke daftar cheat\".");
+			box.addView(t);
+		}
+		TextView note = new TextView(a);
+		note.setTextSize(11);
+		note.setText("Cheat yang dicentang otomatis aktif (terkunci) setiap game dibuka. Alamat bisa bergeser jika game mengalokasikan memori berbeda; jika cheat tidak bekerja, cari ulang lalu simpan lagi.");
+		box.addView(note);
+		for (final Cheat ch : l) {
+			LinearLayout row = new LinearLayout(a);
+			row.setOrientation(LinearLayout.HORIZONTAL);
+			row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+			CheckBox cb = new CheckBox(a);
+			cb.setText(String.format("%s\n0x%06X = %d (%dB)", ch.name, ch.addr, ch.val, ch.size));
+			cb.setChecked(ch.on);
+			cb.setOnCheckedChangeListener((v, on) -> {
+				ch.on = on; saveCheats(a, appPath, l);
+				engine.add(() -> {
+					long h = handle.get();
+					if (h == 0) return;
+					if (on) NativeEngine.nMemSet(h, ch.addr, ch.size, ch.val);
+					NativeEngine.nMemFreeze(h, ch.addr, ch.size, ch.val, on);
+				});
+			});
+			row.addView(cb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+			row.addView(btn("Ubah", v -> {
+				EditText e = new EditText(a);
+				e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
+				e.setText(String.valueOf(ch.val));
+				new AlertDialog.Builder(a, th.light ? AlertDialog.THEME_DEVICE_DEFAULT_LIGHT : AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+						.setTitle(ch.name).setView(e)
+						.setPositiveButton("OK", (d, w) -> {
+							try { ch.val = Integer.parseInt(e.getText().toString().trim()); } catch (NumberFormatException ex) { return; }
+							saveCheats(a, appPath, l);
+							if (ch.on) engine.add(() -> {
+								long h = handle.get();
+								if (h != 0) NativeEngine.nMemFreeze(h, ch.addr, ch.size, ch.val, true);
+							});
+						})
+						.setNegativeButton("Batal", null).show();
+			}));
+			row.addView(btn("Hapus", v -> {
+				l.remove(ch); saveCheats(a, appPath, l);
+				engine.add(() -> {
+					long h = handle.get();
+					if (h != 0) NativeEngine.nMemFreeze(h, ch.addr, ch.size, 0, false);
+				});
+				row.setVisibility(View.GONE);
+			}));
+			box.addView(row);
+		}
+		ScrollView sv = new ScrollView(a);
+		sv.addView(box);
+		new AlertDialog.Builder(a, th.light ? AlertDialog.THEME_DEVICE_DEFAULT_LIGHT : AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+				.setTitle("Daftar cheat")
+				.setView(sv)
+				.setPositiveButton("Tutup", null)
 				.show();
 	}
 

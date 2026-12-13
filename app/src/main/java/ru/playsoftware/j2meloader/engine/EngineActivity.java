@@ -158,6 +158,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 			}
 			if (settings.props != null && !settings.props.trim().isEmpty()) NativeEngine.nSetProps(handle, settings.props);
 			startPresenter();
+			long cheatAt = System.nanoTime() + 4_000_000_000L;
+			boolean cheatsApplied = !MemorySearch.hasActiveSaved(this, appPath);
 			long last = System.nanoTime();
 			long rewindAcc = 0;
 			int lastFrames = -1;
@@ -168,6 +170,11 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				Runnable r;
 				while ((r = tasks.poll()) != null) r.run();
 				applyCpuMode();
+				if (!cheatsApplied && now > cheatAt) {
+					cheatsApplied = true;
+					int n = MemorySearch.applySaved(this, appPath, handle);
+					if (n > 0) toastUi(n + " cheat aktif diterapkan");
+				}
 				if (!paused) {
 					int frames = NativeEngine.nFrame(handle, Math.max(1, (int) (dt * speed)), budgetMs * 1000);
 					rewindAcc += dt;
@@ -399,7 +406,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 
 	private void showMemory() {
 		paused = true;
-		MemorySearch.show(this, tasks, () -> handle, () -> paused = false);
+		MemorySearch.show(this, appPath, tasks, () -> handle, () -> paused = false);
 	}
 
 	@Override

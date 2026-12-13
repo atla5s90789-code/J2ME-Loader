@@ -15,8 +15,10 @@ public abstract class GameCanvas extends Canvas {
 		Graphics g = buf.getGraphics(); g.setColor(0xFFFFFF); g.fillRect(0, 0, buf.getWidth(), buf.getHeight());
 	}
 	protected Graphics getGraphics() { Graphics g = buf.getGraphics(); g.setColor(0); return g; }
-	public void flushGraphics(int x, int y, int w, int h) { serviceRepaintsNow(); }
-	public void flushGraphics() { serviceRepaintsNow(); }
+	public void flushGraphics(int x, int y, int w, int h) { flushNow(); }
+	public void flushGraphics() { flushNow(); }
+	// the spec shows the offscreen buffer directly, whatever paint() was overridden to do
+	private void flushNow() { if (!javax.microedition.lcdui.Display._flushImage(this, buf)) serviceRepaintsNow(); }
 	private void serviceRepaintsNow() { repaint(); serviceRepaints(); }
 	public int getKeyStates() { int r = cur | latched; latched = cur; return r; }
 	public void paint(Graphics g) { g.drawImage(buf, 0, 0, Graphics.TOP | Graphics.LEFT); }

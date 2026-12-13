@@ -17,10 +17,10 @@ public class VertexBuffer extends Object3D {
 		if (a != null && a.comps > 3) throw new IllegalArgumentException();
 		tex[i] = a; tScale[i] = scale; if (bias != null) { tBias[i][0] = bias[0]; tBias[i][1] = bias[1]; if (bias.length > 2) tBias[i][2] = bias[2]; } upd();
 	}
-	public VertexArray getPositions(float[] sb) { if (sb != null) { sb[0] = pScale; sb[1] = pBias[0]; sb[2] = pBias[1]; sb[3] = pBias[2]; } return pos; }
+	public VertexArray getPositions(float[] sb) { if (sb != null) { float[] v = {pScale, pBias[0], pBias[1], pBias[2]}; for (int k = 0; k < sb.length && k < 4; k++) sb[k] = v[k]; } return pos; }
 	public VertexArray getNormals() { return nor; }
 	public VertexArray getColors() { return col; }
-	public VertexArray getTexCoords(int i, float[] sb) { if (sb != null) { sb[0] = tScale[i]; sb[1] = tBias[i][0]; sb[2] = tBias[i][1]; sb[3] = tBias[i][2]; } return tex[i]; }
+	public VertexArray getTexCoords(int i, float[] sb) { if (i < 0 || i >= 8) throw new IndexOutOfBoundsException(); if (sb != null) { float[] v = {tScale[i], tBias[i][0], tBias[i][1], tBias[i][2]}; for (int k = 0; k < sb.length && k < 4; k++) sb[k] = v[k]; } return tex[i]; }
 	public int getVertexCount() { return count < 0 ? 0 : count; }
 	public void setDefaultColor(int argb) { defColor = argb; }
 	public int getDefaultColor() { return defColor; }

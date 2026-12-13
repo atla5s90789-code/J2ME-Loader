@@ -19,6 +19,9 @@ public final class Class {
 			name = "/" + (i >= 0 ? n.substring(0, i).replace('.', '/') + "/" : "") + name;
 		}
 		byte[] b = resource(name);
+		// Virtua Fighter Mobile builds "lang.dat_ingame.dat" for the default language
+		if (b == null && name.endsWith(".dat_ingame.dat")) b = resource(name.substring(0, name.length() - 15) + "_ingame.dat");
+		if (b == null && name.endsWith(".dat.dat")) b = resource(name.substring(0, name.length() - 4));
 		return b == null ? null : new ByteArrayInputStream(b);
 	}
 	public String toString() { return (isInterface() ? "interface " : "class ") + getName(); }

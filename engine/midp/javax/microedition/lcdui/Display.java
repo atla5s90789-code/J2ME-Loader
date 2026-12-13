@@ -47,6 +47,16 @@ public class Display implements Runnable {
 	public void callSerially(Runnable r) { new Thread(r).start(); }
 	public boolean vibrate(int ms) { return true; }
 	public boolean flashBacklight(int ms) { return true; }
+	public static boolean _flushImage(Displayable who, Image buf) {
+		Display d = inst; if (d == null || d.current != who) return false;
+		synchronized (lock) {
+			paintPending = false;
+			sg.reset();
+			sg.drawImage(buf, 0, 0, Graphics.TOP | Graphics.LEFT);
+			flush0(screen.pix, W, H);
+		}
+		return true;
+	}
 	static void requestPaint() { paintPending = true; }
 	static void servicePaint() { if (paintPending) doPaint(); }
 	private static void doPaint() {

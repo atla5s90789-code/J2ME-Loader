@@ -51,6 +51,7 @@ int main(int argc, char** argv) {
 			size_t p = m.find("\n" + key);
 			if (p == std::string::npos && m.compare(0, key.size(), key) == 0) p = (size_t)-1;
 			if (p != std::string::npos) { size_t b = p + 1 + (p == (size_t)-1 ? 0 : key.size()); if (p == (size_t)-1) b = key.size(); size_t e = m.find_first_of("\r\n", b); return m.substr(b, e - b); }
+			if (k == "app:DevCredit") return "0";
 			if (k.compare(4, 11, "URL-ORANGE") == 0 || k.compare(4, 11, "IGP-VERSION") == 0 || k.compare(4, 6, "IGP-BS") == 0) return "0";
 			if (k.compare(4, 4, "URL-") == 0 || k.compare(4, 4, "IGP-") == 0) return "";
 			f = false; return "";

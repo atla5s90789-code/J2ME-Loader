@@ -87,6 +87,14 @@ int main(int argc, char** argv) {
 	Thread* t = vm->spawn(tobj, mm, args, 1);
 	// run <clinit> of main class first by pushing it before main
 	if (vm->classInit[mc->id] == 0) vm->initClass(*t, mc);
+	if (getenv("TEXT_DUMP")) vm->text.capture = true;
+	if (const char* tm = getenv("TEXT_MAP")) {   // lines "orig<TAB>translation" (UTF-8, plain)
+		FILE* f = fopen(tm, "rb"); char buf[4096];
+		auto u16 = [](const std::string& x) { std::u16string o; for (size_t i = 0; i < x.size();) { unsigned c = (u1)x[i]; if (c < 0x80) { o += (char16_t)c; i++; } else if ((c >> 5) == 6) { o += (char16_t)(((c & 0x1F) << 6) | ((u1)x[i + 1] & 0x3F)); i += 2; } else { o += (char16_t)(((c & 0xF) << 12) | (((u1)x[i + 1] & 0x3F) << 6) | ((u1)x[i + 2] & 0x3F)); i += 3; } } return o; };
+		while (f && fgets(buf, sizeof buf, f)) { std::string l = buf; while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back(); size_t tb = l.find('\t'); if (tb != std::string::npos) vm->text.map[u16(l.substr(0, tb))] = u16(l.substr(tb + 1)); }
+		if (f) fclose(f);
+		vm->text.apply = true;
+	}
 	int maxMs = getenv("RUN_MS") ? atoi(getenv("RUN_MS")) : 1000000000;
 	std::string keyScript = getenv("KEYS") ? getenv("KEYS") : "";  // "ms:type:code,..."
 	size_t keyPos = 0;
@@ -145,6 +153,11 @@ int main(int argc, char** argv) {
 		return h1 == h2 && o1 == o2 ? 0 : 1;
 	}
 	runAll(0);
+	if (const char* td = getenv("TEXT_DUMP")) {
+		FILE* f = fopen(td, "wb");
+		for (auto& k : vm->text.log) { std::string o; for (char16_t c : k) { if (c < 0x80) o += (char)c; else if (c < 0x800) { o += (char)(0xC0 | (c >> 6)); o += (char)(0x80 | (c & 0x3F)); } else { o += (char)(0xE0 | (c >> 12)); o += (char)(0x80 | ((c >> 6) & 0x3F)); o += (char)(0x80 | (c & 0x3F)); } } if (f) fprintf(f, "%s\n", o.c_str()); }
+		if (f) fclose(f);
+	}
 	if (const char* so = getenv("SCREEN_OUT")) {
 		FILE* f = fopen(so, "wb");
 		if (f && fw) { fprintf(f, "P6\n%d %d\n255\n", fw, fh); for (u4 px : lastFrame) { u1 c[3] = {(u1)(px >> 16), (u1)(px >> 8), (u1)px}; fwrite(c, 1, 3, f); } }

@@ -1,0 +1,215 @@
+package ru.playsoftware.j2meloader.engine.text;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
+
+/**
+ * Builds a new JAR from the original one with the user's translations applied:
+ * - string literals in .class files are replaced (the constant pool gets new entries, existing ones stay untouched);
+ * - plain UTF-8 text resources have the matching text replaced;
+ * - the whole table is also stored as META-INF/jl-translate.tsv, which the engine applies at draw time. That covers
+ *   texts that only exist after the game decoded/decompressed them or builds them at runtime.
+ */
+public final class JarPatcher {
+	public static final String OVERLAY = "META-INF/jl-translate.tsv";
+
+	public static final class Result {
+		public int classStrings, classesPatched, resourcesPatched, overlayPairs;
+	}
+
+	private static final String[] TEXT_EXT = {".txt", ".properties", ".xml", ".csv", ".json", ".lng", ".lang", ".ini", ".html", ".htm"};
+
+	public static Result build(File in, Map<String, String> pairs, String overlay, OutputStream out) throws IOException {
+		Result r = new Result();
+		Map<String, String> p = new HashMap<>();
+		for (Map.Entry<String, String> e : pairs.entrySet())
+			if (!e.getValue().isEmpty() && !e.getValue().equals(e.getKey())) p.put(e.getKey(), e.getValue());
+		List<String> longFirst = new ArrayList<>(p.keySet());
+		Collections.sort(longFirst, (a, b) -> b.length() - a.length());
+		for (String l : overlay.split("\n")) if (l.indexOf('\t') > 0) r.overlayPairs++;
+		try (ZipFile zf = new ZipFile(in); ZipOutputStream zo = new ZipOutputStream(out)) {
+			boolean sawOverlay = false;
+			for (Enumeration<? extends ZipEntry> en = zf.entries(); en.hasMoreElements(); ) {
+				ZipEntry e = en.nextElement();
+				String name = e.getName();
+				String up = name.toUpperCase();
+				if (up.startsWith("META-INF/") && (up.endsWith(".SF") || up.endsWith(".RSA") || up.endsWith(".DSA") || up.endsWith(".EC"))) continue;   // signature would not match any more
+				if (name.equals(OVERLAY)) { sawOverlay = true; continue; }
+				ZipEntry ne = new ZipEntry(name);
+				if (e.isDirectory()) {
+					zo.putNextEntry(ne);
+					zo.closeEntry();
+					continue;
+				}
+				byte[] data;
+				try (InputStream is = zf.getInputStream(e)) { data = readAll(is); }
+				if (!p.isEmpty()) {
+					String lower = name.toLowerCase();
+					if (lower.endsWith(".class")) {
+						try {
+							int[] cnt = new int[1];
+							byte[] nd = patchClass(data, p, cnt);
+							if (nd != null) { data = nd; r.classStrings += cnt[0]; r.classesPatched++; }
+						} catch (Exception ignored) { /* leave the class as it was */ }
+					} else if (isText(lower)) {
+						byte[] nd = patchText(data, p, longFirst);
+						if (nd != null) { data = nd; r.resourcesPatched++; }
+					}
+				}
+				zo.putNextEntry(ne);
+				zo.write(data);
+				zo.closeEntry();
+			}
+			if (!overlay.isEmpty()) {
+				zo.putNextEntry(new ZipEntry(OVERLAY));
+				zo.write(overlay.getBytes(StandardCharsets.UTF_8));
+				zo.closeEntry();
+			}
+		}
+		return r;
+	}
+
+	private static boolean isText(String lower) {
+		for (String x : TEXT_EXT) if (lower.endsWith(x)) return true;
+		return false;
+	}
+
+	private static byte[] readAll(InputStream in) throws IOException {
+		ByteArrayOutputStream o = new ByteArrayOutputStream();
+		byte[] b = new byte[8192];
+		int n;
+		while ((n = in.read(b)) > 0) o.write(b, 0, n);
+		return o.toByteArray();
+	}
+
+	private static byte[] patchText(byte[] data, Map<String, String> p, List<String> keys) {
+		String s;
+		try {
+			s = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+					.decode(ByteBuffer.wrap(data)).toString();
+		} catch (CharacterCodingException e) {
+			return null;
+		}
+		String o = s;
+		for (String k : keys) if (k.length() >= 3 && o.contains(k)) o = o.replace(k, p.get(k));
+		return o.equals(s) ? null : o.getBytes(StandardCharsets.UTF_8);
+	}
+
+	/** Returns the patched class, or null when it holds none of the strings. */
+	static byte[] patchClass(byte[] cls, Map<String, String> p, int[] count) throws IOException {
+		DataInputStream in = new DataInputStream(new ByteArrayInputStream(cls));
+		if (in.readInt() != 0xCAFEBABE) return null;
+		in.readUnsignedShort();
+		in.readUnsignedShort();
+		int n = in.readUnsignedShort();
+		int[] tag = new int[n];
+		int[] utfStart = new int[n];       // offset of the Utf8 entry (at its tag byte)
+		String[] utf = new String[n];
+		int[] strIdx = new int[n];          // for tag 8: index of the utf8 entry
+		int[] strPos = new int[n];          // for tag 8: offset of the 2-byte index
+		int pos = 10;
+		for (int i = 1; i < n; i++) {
+			int t = in.readUnsignedByte();
+			tag[i] = t;
+			int entryStart = pos;
+			pos += 1;
+			switch (t) {
+				case 1: {
+					int len = in.readUnsignedShort();
+					byte[] b = new byte[len];
+					in.readFully(b);
+					utfStart[i] = entryStart;
+					try {
+						DataInputStream d = new DataInputStream(new ByteArrayInputStream(concat(len, b)));
+						utf[i] = d.readUTF();
+					} catch (Exception e) { utf[i] = null; }
+					pos += 2 + len;
+					break;
+				}
+				case 3: case 4: in.readInt(); pos += 4; break;
+				case 5: case 6: in.readLong(); pos += 8; i++; break;
+				case 7: case 19: case 20: in.readUnsignedShort(); pos += 2; break;
+				case 8: strPos[i] = pos; strIdx[i] = in.readUnsignedShort(); pos += 2; break;
+				case 9: case 10: case 11: case 12: case 17: case 18: in.readInt(); pos += 4; break;
+				case 15: in.readUnsignedByte(); in.readUnsignedShort(); pos += 3; break;
+				case 16: in.readUnsignedShort(); pos += 2; break;
+				default: throw new IOException("bad constant tag " + t);
+			}
+		}
+		int cpEnd = pos;
+		// find replacements
+		Map<String, Integer> added = new HashMap<>();
+		List<byte[]> newEntries = new ArrayList<>();
+		int[] newIndex = new int[n];
+		int next = n;
+		int hits = 0;
+		for (int i = 1; i < n; i++) {
+			if (tag[i] != 8) continue;
+			int u = strIdx[i];
+			if (u <= 0 || u >= n || utf[u] == null) continue;
+			String rep = p.get(utf[u]);
+			if (rep == null) continue;
+			Integer idx = added.get(rep);
+			if (idx == null) {
+				ByteArrayOutputStream bo = new ByteArrayOutputStream();
+				DataOutputStream d = new DataOutputStream(bo);
+				try {
+					d.writeByte(1);
+					d.writeUTF(rep);
+				} catch (IOException tooLong) { continue; }
+				if (next >= 65535) continue;
+				newEntries.add(bo.toByteArray());
+				idx = next++;
+				added.put(rep, idx);
+			}
+			newIndex[i] = idx;
+			hits++;
+		}
+		if (hits == 0) return null;
+		ByteArrayOutputStream bo = new ByteArrayOutputStream(cls.length + 256);
+		bo.write(cls, 0, 8);
+		bo.write(next >> 8);
+		bo.write(next);
+		byte[] mod = new byte[cpEnd - 10];
+		System.arraycopy(cls, 10, mod, 0, mod.length);
+		for (int i = 1; i < n; i++) {
+			if (newIndex[i] != 0) {
+				int o = strPos[i] - 10;
+				mod[o] = (byte) (newIndex[i] >> 8);
+				mod[o + 1] = (byte) newIndex[i];
+			}
+		}
+		bo.write(mod, 0, mod.length);
+		for (byte[] b : newEntries) bo.write(b, 0, b.length);
+		bo.write(cls, cpEnd, cls.length - cpEnd);
+		count[0] = hits;
+		return bo.toByteArray();
+	}
+
+	private static byte[] concat(int len, byte[] b) {
+		byte[] r = new byte[2 + len];
+		r[0] = (byte) (len >> 8);
+		r[1] = (byte) len;
+		System.arraycopy(b, 0, r, 2, len);
+		return r;
+	}
+}

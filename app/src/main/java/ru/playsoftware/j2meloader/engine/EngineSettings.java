@@ -28,7 +28,7 @@ public final class EngineSettings {
 	public int w = 240, h = 320, scale = 0, budget = 0, render3d = 1, rewind = 1, cpu = 1;   // budget 0 = automatic
 	public float speed = 1f;
 	public String layout = "", props = "";
-	public boolean shaderOn = true;
+	public boolean shaderOn = true, textCapture = true, textApply = true, textAsk = true;
 	public String shader = ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.DEFAULT, shaderParams = "";
 	private final SharedPreferences sp;
 
@@ -37,13 +37,14 @@ public final class EngineSettings {
 		w = sp.getInt("w", 240); h = sp.getInt("h", 320); scale = sp.getInt("scale", 0);
 		budget = sp.getInt("budget", 0); rewind = sp.getInt("rewind", 1); cpu = sp.getInt("cpu", 1); render3d = sp.getInt("r3d", 1); speed = sp.getFloat("speed", 1f);
 		layout = sp.getString("layout", ""); props = sp.getString("props", "");
+		textCapture = sp.getBoolean("txCap", true); textApply = sp.getBoolean("txApply", true); textAsk = sp.getBoolean("txAsk", true);
 		shaderOn = sp.getBoolean("shOn", true); shader = sp.getString("shader", ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.DEFAULT); shaderParams = sp.getString("shParams", "");
 	}
 
 	public void save() {
 		sp.edit().putInt("w", w).putInt("h", h).putInt("scale", scale).putInt("budget", budget)
 				.putInt("r3d", render3d).putInt("rewind", rewind).putInt("cpu", cpu).putFloat("speed", speed).putString("layout", layout).putString("props", props)
-				.putBoolean("shOn", shaderOn).putString("shader", shader).putString("shParams", shaderParams).apply();
+				.putBoolean("txCap", textCapture).putBoolean("txApply", textApply).putBoolean("txAsk", textAsk).putBoolean("shOn", shaderOn).putString("shader", shader).putString("shParams", shaderParams).apply();
 	}
 
 	private static int indexOf(int[] a, int v, int def) { for (int i = 0; i < a.length; i++) if (a[i] == v) return i; return def; }
@@ -92,6 +93,27 @@ public final class EngineSettings {
 		shLabel.run();
 		shBtn.setOnClickListener(v -> ru.playsoftware.j2meloader.engine.gl.ShaderDialog.show(c, s));
 		root.addView(shBtn);
+		TextView txl = new TextView(c);
+		txl.setText("Teks game (dump & terjemahan)");
+		txl.setPadding(0, 18, 0, 2);
+		root.addView(txl);
+		android.widget.CheckBox txCap = new android.widget.CheckBox(c);
+		txCap.setText("Dump teks otomatis saat game berjalan");
+		txCap.setChecked(s.textCapture);
+		root.addView(txCap);
+		android.widget.CheckBox txApply = new android.widget.CheckBox(c);
+		txApply.setText("Pakai terjemahan saat game berjalan");
+		txApply.setChecked(s.textApply);
+		root.addView(txApply);
+		android.widget.CheckBox txAsk = new android.widget.CheckBox(c);
+		txAsk.setText("Tanya buat JAR baru saat memulai game bila teks diubah");
+		txAsk.setChecked(s.textAsk);
+		root.addView(txAsk);
+		Button txBtn = new Button(c);
+		txBtn.setAllCaps(false);
+		txBtn.setText("Buka editor teks \u25B8");
+		txBtn.setOnClickListener(v -> ru.playsoftware.j2meloader.engine.text.TextEditorActivity.start(c, appPath, title));
+		root.addView(txBtn);
 		TextView pl = new TextView(c);
 		pl.setText("Properti JAD tambahan (untuk game yang butuh atribut dari file .jad; satu per baris: kunci: nilai; berlaku saat game dimulai)");
 		pl.setPadding(0, 18, 0, 2);
@@ -119,6 +141,7 @@ public final class EngineSettings {
 					s.rewind = rewind.getSelectedItemPosition();
 					s.render3d = r3d.getSelectedItemPosition() + 1;
 					s.props = propsEdit.getText().toString();
+					s.textCapture = txCap.isChecked(); s.textApply = txApply.isChecked(); s.textAsk = txAsk.isChecked();
 					s.save();
 					done.onDone(s, oldW != s.w || oldH != s.h);
 				})

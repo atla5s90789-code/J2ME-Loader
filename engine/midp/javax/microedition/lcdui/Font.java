@@ -25,6 +25,17 @@ public final class Font {
 	static native int advance0(int px, boolean bold, char c);
 	public int charWidth(char c) { return advance0(px, isBold(), c); }
 	public int charsWidth(char[] ch, int off, int len) { int w = 0; for (int i = 0; i < len; i++) w += charWidth(ch[off + i]); return w; }
-	public int stringWidth(String s) { int w = 0; for (int i = 0, n = s.length(); i < n; i++) w += charWidth(s.charAt(i)); return w; }
-	public int substringWidth(String s, int off, int len) { return stringWidth(s.substring(off, off + len)); }
+	int rawWidth(String s, int off, int len) { int w = 0; for (int i = off, n = off + len; i < n; i++) w += charWidth(s.charAt(i)); return w; }
+	public int stringWidth(String s) {
+		String t = Graphics.tr0(s, false);
+		if (t != null) s = t;
+		return rawWidth(s, 0, s.length());
+	}
+	public int substringWidth(String s, int off, int len) {
+		if (off < 0 || len < 0 || off + len > s.length()) throw new StringIndexOutOfBoundsException();
+		String sub = s.substring(off, off + len);
+		String t = Graphics.tr0(sub, false);
+		if (t != null) sub = t;
+		return rawWidth(sub, 0, sub.length());
+	}
 }

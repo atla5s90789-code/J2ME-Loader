@@ -42,7 +42,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	private SurfaceView surface;
 	private ru.playsoftware.j2meloader.engine.gl.GlShaderView glView;
 	private ru.playsoftware.j2meloader.engine.gl.GlShaderRenderer glRenderer;
-	private volatile boolean glMode;
+	private volatile boolean glMode, textReload;
 	private int shaderGen;
 	private EngineControls controls;
 	private LogOverlay logOverlay;
@@ -107,8 +107,81 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		host = new EngineHost(getCacheDir());
 		host.activity = this;
 
+		textStore = ru.playsoftware.j2meloader.engine.text.TextStore.get(this, appPath);
+		if (settings.textAsk && ru.playsoftware.j2meloader.engine.text.EngineJarMark.needsAsk(this, appPath, textStore)) askBuildJar();
+		else startLoop();
+	}
+
+	private ru.playsoftware.j2meloader.engine.text.TextStore textStore;
+	private static final int REQ_BUILD_JAR = 41;
+
+	private void startLoop() {
+		if (loop != null) return;
 		loop = new Thread(this::engineLoop, "J2ME-Engine");
 		loop.start();
+	}
+
+	/** The text table has translations that were never offered for a JAR build: ask before the game starts. */
+	private void askBuildJar() {
+		ru.playsoftware.j2meloader.engine.text.EngineJarMark.mark(this, appPath, textStore);
+		EngineTheme.builder(this)
+				.setTitle("Teks diubah")
+				.setMessage("Ada " + textStore.translated() + " teks terjemahan untuk game ini. Buat JAR baru dengan teks yang diubah?")
+				.setPositiveButton("Buat JAR", (d, w) -> {
+					try {
+						android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+						i.setType("application/java-archive");
+						i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+						i.putExtra(android.content.Intent.EXTRA_TITLE, ru.playsoftware.j2meloader.engine.text.TextEditorActivity.jarName(title));
+						startActivityForResult(i, REQ_BUILD_JAR);
+					} catch (Throwable t) {
+						Toast.makeText(this, "Tidak bisa membuka pemilih berkas", Toast.LENGTH_LONG).show();
+						startLoop();
+					}
+				})
+				.setNeutralButton("Jangan tanya lagi", (d, w) -> { settings.textAsk = false; settings.save(); startLoop(); })
+				.setNegativeButton("Lewati", (d, w) -> startLoop())
+				.setOnCancelListener(d -> startLoop())
+				.show();
+	}
+
+	@Override
+	protected void onActivityResult(int req, int res, android.content.Intent data) {
+		super.onActivityResult(req, res, data);
+		if (req != REQ_BUILD_JAR) return;
+		if (res != RESULT_OK || data == null || data.getData() == null) { startLoop(); return; }
+		final android.net.Uri uri = data.getData();
+		new Thread(() -> {
+			String msg;
+			try (java.io.OutputStream o = getContentResolver().openOutputStream(uri)) {
+				msg = "JAR dibuat: " + ru.playsoftware.j2meloader.engine.text.TextEditorActivity.buildJar(textStore, appPath, o);
+			} catch (Throwable t) {
+				msg = "Gagal membuat JAR: " + t;
+			}
+			toastUi(msg);
+			runOnUiThread(this::startLoop);
+		}, "BuildJar").start();
+	}
+
+	/** Pushes the text table and flags to the running engine. */
+	private void pushText() {
+		long h = handle;
+		if (h == 0 || settings == null) return;
+		NativeEngine.nTextConfig(h, settings.textCapture, settings.textApply, true);
+		if (settings.textApply) {
+			String[][] kv = textStore.arrays();
+			NativeEngine.nTextSetMap(h, kv[0], kv[1], false);
+		}
+	}
+
+	/** Moves texts the game showed since the last call into the table. */
+	private void harvestText() {
+		long h = handle;
+		if (h == 0 || textStore == null) return;
+		try {
+			textStore.addFound(NativeEngine.nTextTake(h));
+			textStore.save();
+		} catch (Throwable ignored) { }
 	}
 
 	// ---- engine thread ---------------------------------------------------------------------
@@ -170,6 +243,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				return;
 			}
 			if (settings.props != null && !settings.props.trim().isEmpty()) NativeEngine.nSetProps(handle, settings.props);
+			pushText();
+			long harvestAt = System.nanoTime() + 3_000_000_000L;
 			startPresenter();
 			long cheatAt = System.nanoTime() + 4_000_000_000L;
 			boolean cheatsApplied = !MemorySearch.hasActiveSaved(this, appPath);
@@ -183,6 +258,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				Runnable r;
 				while ((r = tasks.poll()) != null) r.run();
 				applyCpuMode();
+				if (now > harvestAt) { harvestAt = now + 3_000_000_000L; harvestText(); }
+				if (textReload) { textReload = false; pushText(); }
 				if (!cheatsApplied && now > cheatAt) {
 					cheatsApplied = true;
 					int n = MemorySearch.applySaved(this, appPath, handle);
@@ -224,6 +301,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 			toastUi("Engine error: " + t);
 		} finally {
 			stopPresenter();
+			harvestText();
 			long h = handle;
 			handle = 0;
 			if (h != 0) NativeEngine.nDestroy(h);
@@ -521,6 +599,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		NativeEngine.nSetRender3d(s.render3d);
 		controls.setScaleMode(s.scale);
 		applyShader(s);
+		textReload = true;
 	}
 
 	private void shaderFailed(String m) {
@@ -581,7 +660,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		paused = true;
 		String[] items = {"Save state", "Load state", "Rewind 5 s", "Rewind 15 s",
 				"Speed: " + speed + "x (tap = next, 0.5x-4x)", "Pengaturan layar & interpreter", "Live log", "Edit tombol",
-				"Pencarian memori (cheat)", "Tema warna", "Exit"};
+				"Pencarian memori (cheat)", "Tema warna", "Editor teks (dump/terjemah)", "Exit"};
 		EngineTheme.builder(this)
 				.setTitle(title != null ? title : "J2ME engine")
 				.setItems(items, (d, which) -> {
@@ -596,7 +675,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 						case 7: startEdit(); return;
 						case 8: showMemory(); return;
 						case 9: pickTheme(); return;
-						case 10: finish(); break;
+						case 10: harvestText(); ru.playsoftware.j2meloader.engine.text.TextEditorActivity.start(this, appPath, title); return;
+						case 11: finish(); break;
 						default: break;
 					}
 					paused = false;
@@ -675,6 +755,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		host.pauseAudio(true);
 		if (controls != null) controls.releaseAll();
 		if (glView != null) glView.onPause();
+		harvestText();
 		super.onPause();
 	}
 
@@ -682,6 +763,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	protected void onResume() {
 		super.onResume();
 		if (glView != null) glView.onResume();
+		textReload = true;
 		host.pauseAudio(false);
 		paused = false;
 		requestDraw();

@@ -13,6 +13,9 @@ public final class NativeEngine {
 	public static native long nCreate(String libJar, String appJar, String midlet, String dataDir,
 									  int w, int h, Object host);
 
+	public static native void nTextConfig(long h, boolean capture, boolean apply, boolean keepJar);
+	public static native void nTextSetMap(long h, String[] keys, String[] vals, boolean clear);
+	public static native String[] nTextTake(long h);
 	public static native void nSetProps(long h, String props);
 	public static native int nFrame(long h, int dtMs, int budgetUs);
 

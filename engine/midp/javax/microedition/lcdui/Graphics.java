@@ -98,10 +98,14 @@ public class Graphics {
 		if ((a & BASELINE) != 0) return y - base;
 		return y;
 	}
+	/** Text capture/translation hook: returns the user's replacement for s, or null when it is unchanged. */
+	static native String tr0(String s, boolean capture);
 	public void drawString(String s, int x, int y, int anchor) { drawSubstring(s, 0, s.length(), x, y, anchor); }
 	public void drawSubstring(String s, int off, int len, int x, int y, int anchor) {
 		if (off < 0 || len < 0 || off + len > s.length()) throw new StringIndexOutOfBoundsException();
-		int w = font.substringWidth(s, off, len);
+		String tt = tr0(off == 0 && len == s.length() ? s : s.substring(off, off + len), true);
+		if (tt != null) { s = tt; off = 0; len = tt.length(); }
+		int w = font.rawWidth(s, off, len);
 		x = alignX(x, w, anchor); y = alignY(y, font.getHeight(), anchor, font.getBaselinePosition());
 		text0(pix, pw, x0(), y0(), x1(), y1(), color, s, off, len, x + tx, y + ty, font.px, font.isBold() ? 1 : 0);
 	}

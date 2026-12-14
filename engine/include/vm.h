@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -182,6 +183,17 @@ struct HostCallbacks {
 	std::function<bool(const std::string& title, const std::string& init, int max, int cons, std::string& out)> prompt;
 };
 
+// Text dump / translation: every string the game draws is captured (after the game decoded or decompressed it) and may be
+// replaced by a user translation. Lives outside the arena; guarded by a mutex because the UI thread reads/writes it.
+struct TextHook {
+	std::mutex mu;
+	std::unordered_map<std::u16string, std::u16string> map;
+	std::unordered_set<std::u16string> seen;
+	std::vector<std::u16string> log;
+	size_t taken = 0;
+	bool capture = false, apply = false;
+};
+
 // ---- the VM -------------------------------------------------------------------------------------
 struct VM {
 	// arena
@@ -216,6 +228,7 @@ struct VM {
 	std::unordered_map<std::string, Ref> internMap;
 	std::unordered_map<std::string, NativeFn> natives;
 	HostCallbacks host;
+	TextHook text;
 
 	// well-known classes / slots
 	Class *cObject = nullptr, *cString = nullptr, *cClass = nullptr, *cThread = nullptr, *cThrowable = nullptr;

@@ -93,6 +93,42 @@ static void memWrite(VM& vm, u4 a, int size, i4 v) {
 }
 #define FN(ret, name) JNIEXPORT ret JNICALL Java_ru_playsoftware_j2meloader_engine_NativeEngine_##name
 
+// ---- text dump / translation -------------------------------------------------------------------
+static std::u16string utf8ToU16(const std::string& s) {
+	std::u16string o;
+	for (size_t i = 0; i < s.size();) {
+		unsigned c = (u1)s[i];
+		unsigned cp; int n;
+		if (c < 0x80) { cp = c; n = 1; } else if ((c >> 5) == 6) { cp = c & 0x1F; n = 2; } else if ((c >> 4) == 14) { cp = c & 0x0F; n = 3; } else if ((c >> 3) == 30) { cp = c & 7; n = 4; } else { i++; continue; }
+		for (int j = 1; j < n && i + j < s.size(); j++) cp = (cp << 6) | ((u1)s[i + j] & 0x3F);
+		i += n;
+		if (cp >= 0x10000) { cp -= 0x10000; o += (char16_t)(0xD800 + (cp >> 10)); o += (char16_t)(0xDC00 + (cp & 0x3FF)); } else o += (char16_t)cp;
+	}
+	return o;
+}
+static std::u16string unesc(const std::u16string& s) {
+	std::u16string o;
+	for (size_t i = 0; i < s.size(); i++) {
+		if (s[i] == '\\' && i + 1 < s.size()) { char16_t c = s[++i]; o += c == 'n' ? u'\n' : c == 't' ? u'\t' : c == 'r' ? u'\r' : c; } else o += s[i];
+	}
+	return o;
+}
+// "orig<TAB>translation" per line (\n \t \r \\ escaped); empty translation = unchanged
+static int textAddTsv(Engine* e, const std::string& data) {
+	int n = 0; size_t pos = 0;
+	std::lock_guard<std::mutex> lk(e->vm.text.mu);
+	while (pos <= data.size()) {
+		size_t nl = data.find('\n', pos); if (nl == std::string::npos) nl = data.size();
+		std::string line = data.substr(pos, nl - pos); pos = nl + 1;
+		if (!line.empty() && line.back() == '\r') line.pop_back();
+		size_t tab = line.find('\t'); if (tab == std::string::npos || line[0] == '#') continue;
+		std::u16string k = unesc(utf8ToU16(line.substr(0, tab))), v = unesc(utf8ToU16(line.substr(tab + 1)));
+		if (k.empty() || v.empty() || k == v) continue;
+		e->vm.text.map[k] = v; n++;
+	}
+	return n;
+}
+
 FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmidlet, jstring jdata, jint w, jint h, jobject host) {
 	Engine* e = new Engine();
 	const char* l = env->GetStringUTFChars(jlib, nullptr); std::string libp = l; env->ReleaseStringUTFChars(jlib, l);
@@ -129,6 +165,12 @@ FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmid
 		e->manifest = un;
 	}
 	loadRmsDir(e);
+	{   // a JAR rebuilt by the text editor carries its translation table
+		std::vector<u1> tr;
+		if (e->app.read("META-INF/jl-translate.tsv", tr)) {
+			if (textAddTsv(e, std::string(tr.begin(), tr.end())) > 0) e->vm.text.apply = true;
+		}
+	}
 
 	VM& vm = e->vm;
 	vm.host.log = [e](int lv, const std::string& s) {
@@ -354,6 +396,46 @@ FN(jboolean, nLoad)(JNIEnv* env, jclass, jlong h, jstring jpath) {
 		{ std::lock_guard<std::mutex> g(e->evMutex); e->events.clear(); e->events.push_back({7, 0, 0}); }
 		e->rewind.clear();
 	}
+	return r;
+}
+
+FN(void, nTextConfig)(JNIEnv*, jclass, jlong h, jboolean capture, jboolean apply, jboolean keepJar) {
+	Engine* e = (Engine*)(intptr_t)h; if (!e) return;
+	std::lock_guard<std::mutex> lk(e->vm.text.mu);
+	e->vm.text.capture = capture;
+	e->vm.text.apply = apply || (keepJar && !e->vm.text.map.empty());
+}
+FN(void, nTextSetMap)(JNIEnv* env, jclass, jlong h, jobjectArray keys, jobjectArray vals, jboolean clear) {
+	Engine* e = (Engine*)(intptr_t)h; if (!e || !keys || !vals) return;
+	jsize n = env->GetArrayLength(keys);
+	std::vector<std::pair<std::u16string, std::u16string>> tmp;
+	for (jsize i = 0; i < n; i++) {
+		jstring k = (jstring)env->GetObjectArrayElement(keys, i), v = (jstring)env->GetObjectArrayElement(vals, i);
+		if (k && v) {
+			const jchar* kc = env->GetStringChars(k, nullptr); const jchar* vc = env->GetStringChars(v, nullptr);
+			std::u16string ks((const char16_t*)kc, env->GetStringLength(k)), vs((const char16_t*)vc, env->GetStringLength(v));
+			env->ReleaseStringChars(k, kc); env->ReleaseStringChars(v, vc);
+			if (!ks.empty() && !vs.empty()) tmp.emplace_back(ks, vs);   // value == key means: no replacement
+		}
+		if (k) env->DeleteLocalRef(k); if (v) env->DeleteLocalRef(v);
+	}
+	std::lock_guard<std::mutex> lk(e->vm.text.mu);
+	if (clear) e->vm.text.map.clear();
+	for (auto& p : tmp) { if (p.first == p.second) e->vm.text.map.erase(p.first); else e->vm.text.map[p.first] = p.second; }
+}
+// texts found since the last call
+FN(jobjectArray, nTextTake)(JNIEnv* env, jclass, jlong h) {
+	Engine* e = (Engine*)(intptr_t)h;
+	jclass sc = env->FindClass("java/lang/String");
+	if (!e) return env->NewObjectArray(0, sc, nullptr);
+	std::vector<std::u16string> out;
+	{
+		std::lock_guard<std::mutex> lk(e->vm.text.mu);
+		TextHook& t = e->vm.text;
+		for (; t.taken < t.log.size(); t.taken++) out.push_back(t.log[t.taken]);
+	}
+	jobjectArray r = env->NewObjectArray((jsize)out.size(), sc, nullptr);
+	for (size_t i = 0; i < out.size(); i++) { jstring js = env->NewString((const jchar*)out[i].data(), (jsize)out[i].size()); env->SetObjectArrayElement(r, (jsize)i, js); env->DeleteLocalRef(js); }
 	return r;
 }
 

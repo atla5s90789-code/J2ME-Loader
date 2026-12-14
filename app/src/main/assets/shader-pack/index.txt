@@ -1,0 +1,14 @@
+SMAA|anti-aliasing/smaa.slangp
+SMAA + Sharpen|anti-aliasing/smaa+sharpen.slangp
+FXAA|anti-aliasing/fxaa.slangp
+Sharp Bilinear|pixel-art-scaling/sharp-bilinear.slangp
+Pixel AA (halus)|pixel-art-scaling/pixel_aa_fast.slangp
+Scanline|scanlines/scanline.slangp
+CRT Easymode|crt/crt-easymode.slangp
+CRT Lottes|crt/crt-lottes.slangp
+CRT Aperture|crt/crt-aperture.slangp
+CRT Geom|crt/crt-geom.slangp
+LCD Grid v2|handheld/lcd-grid-v2.slangp
+LCD 3x|handheld/lcd3x.slangp
+xBRZ Freescale|edge-smoothing/xbrz/xbrz-freescale-multipass.slangp
+SABR|edge-smoothing/sabr/sabr.slangp

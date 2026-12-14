@@ -134,6 +134,11 @@
             android:theme="@style/AppTheme.NoActionBar"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode" />
         <activity
+            android:name=".engine.gl.ShaderPickerActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
             android:name=".log.LogActivity"
             android:exported="false"
             android:theme="@style/AppTheme.NoActionBar" />

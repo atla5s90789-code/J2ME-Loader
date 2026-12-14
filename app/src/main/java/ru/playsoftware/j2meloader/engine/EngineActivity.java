@@ -40,6 +40,10 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	public static final String EXTRA_APP_PATH = "app_path";
 
 	private SurfaceView surface;
+	private ru.playsoftware.j2meloader.engine.gl.GlShaderView glView;
+	private ru.playsoftware.j2meloader.engine.gl.GlShaderRenderer glRenderer;
+	private volatile boolean glMode;
+	private int shaderGen;
 	private EngineControls controls;
 	private LogOverlay logOverlay;
 	private String appPath;
@@ -86,6 +90,15 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		surface = new SurfaceView(this);
 		surface.getHolder().addCallback(this);
 		root.addView(surface, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		glRenderer = new ru.playsoftware.j2meloader.engine.gl.GlShaderRenderer(new ru.playsoftware.j2meloader.engine.gl.GlShaderRenderer.Host() {
+			@Override public Object frameLock() { return frameLock; }
+			@Override public android.graphics.Bitmap frame() { return frameBmp; }
+			@Override public RectF screenRect() { return controls.getScreenRect(); }
+			@Override public void onShaderError(String m) { runOnUiThread(() -> shaderFailed(m)); }
+		});
+		glView = new ru.playsoftware.j2meloader.engine.gl.GlShaderView(this, glRenderer);
+		glView.setVisibility(View.GONE);
+		root.addView(glView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		controls = new EngineControls(this);
 		controls.setListener(this);
 		root.addView(controls, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -273,6 +286,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	}
 
 	private void drawFrame() {
+		if (glMode) { glView.requestRender(); return; }
 		if (!surfaceReady) return;
 		SurfaceHolder holder = surface.getHolder();
 		Canvas c = null;
@@ -506,6 +520,44 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		rewindOn = s.rewind != 0; cpuMode = s.cpu;
 		NativeEngine.nSetRender3d(s.render3d);
 		controls.setScaleMode(s.scale);
+		applyShader(s);
+	}
+
+	private void shaderFailed(String m) {
+		glMode = false;
+		if (glView != null) glView.setVisibility(View.GONE);
+		toastUi("Shader gagal: " + m + " (kembali ke tampilan biasa)");
+		requestDraw();
+	}
+
+	private void applyShader(EngineSettings s) {
+		final int gen = ++shaderGen;
+		if (!s.shaderOn || s.shader == null || s.shader.isEmpty()) {
+			glMode = false;
+			glView.setVisibility(View.GONE);
+			requestDraw();
+			return;
+		}
+		final java.util.List<String> paths = ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.parse(s.shader);
+		final java.util.Map<String, Float> up = ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.parseParams(s.shaderParams);
+		new Thread(() -> {
+			try {
+				ru.playsoftware.j2meloader.engine.gl.SlangNative.init();
+				ru.playsoftware.j2meloader.engine.gl.ShaderChain sc = ru.playsoftware.j2meloader.engine.gl.ShaderChain.build(
+						new ru.playsoftware.j2meloader.engine.gl.AndroidShaderFs(this), paths, up);
+				runOnUiThread(() -> {
+					if (gen != shaderGen || isFinishing()) return;
+					glRenderer.setChain(sc);
+					glRenderer.setParams(sc.params);
+					glView.setVisibility(View.VISIBLE);
+					glMode = true;
+					glView.requestRender();
+				});
+			} catch (Throwable t) {
+				final String m = String.valueOf(t.getMessage());
+				runOnUiThread(() -> { if (gen == shaderGen) shaderFailed(m); });
+			}
+		}, "ShaderLoad").start();
 	}
 
 	private void loadEnginePrefs() {
@@ -622,12 +674,14 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		paused = true;
 		host.pauseAudio(true);
 		if (controls != null) controls.releaseAll();
+		if (glView != null) glView.onPause();
 		super.onPause();
 	}
 
 	@Override
 	protected void onResume() {
 		super.onResume();
+		if (glView != null) glView.onResume();
 		host.pauseAudio(false);
 		paused = false;
 		requestDraw();

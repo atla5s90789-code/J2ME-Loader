@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.view.View;
 import android.text.InputType;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
@@ -27,6 +28,8 @@ public final class EngineSettings {
 	public int w = 240, h = 320, scale = 0, budget = 0, render3d = 1, rewind = 1, cpu = 1;   // budget 0 = automatic
 	public float speed = 1f;
 	public String layout = "", props = "";
+	public boolean shaderOn = true;
+	public String shader = ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.DEFAULT, shaderParams = "";
 	private final SharedPreferences sp;
 
 	public EngineSettings(Context c, String appPath) {
@@ -34,11 +37,13 @@ public final class EngineSettings {
 		w = sp.getInt("w", 240); h = sp.getInt("h", 320); scale = sp.getInt("scale", 0);
 		budget = sp.getInt("budget", 0); rewind = sp.getInt("rewind", 1); cpu = sp.getInt("cpu", 1); render3d = sp.getInt("r3d", 1); speed = sp.getFloat("speed", 1f);
 		layout = sp.getString("layout", ""); props = sp.getString("props", "");
+		shaderOn = sp.getBoolean("shOn", true); shader = sp.getString("shader", ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.DEFAULT); shaderParams = sp.getString("shParams", "");
 	}
 
 	public void save() {
 		sp.edit().putInt("w", w).putInt("h", h).putInt("scale", scale).putInt("budget", budget)
-				.putInt("r3d", render3d).putInt("rewind", rewind).putInt("cpu", cpu).putFloat("speed", speed).putString("layout", layout).putString("props", props).apply();
+				.putInt("r3d", render3d).putInt("rewind", rewind).putInt("cpu", cpu).putFloat("speed", speed).putString("layout", layout).putString("props", props)
+				.putBoolean("shOn", shaderOn).putString("shader", shader).putString("shParams", shaderParams).apply();
 	}
 
 	private static int indexOf(int[] a, int v, int def) { for (int i = 0; i < a.length; i++) if (a[i] == v) return i; return def; }
@@ -77,6 +82,16 @@ public final class EngineSettings {
 		Spinner cpu = row(c, root, "Optimasi CPU (selain interpreter)", CPU_NAMES, Math.max(0, Math.min(2, s.cpu)));
 		Spinner rewind = row(c, root, "Rewind (mundur waktu)", REWIND_NAMES, s.rewind == 0 ? 0 : 1);
 		Spinner r3d = row(c, root, "Resolusi 3D (untuk game 3D)", R3D_NAMES, Math.max(0, Math.min(2, s.render3d - 1)));
+		TextView shl = new TextView(c);
+		shl.setText("Shader (anti-aliasing, CRT, dll.)");
+		shl.setPadding(0, 18, 0, 2);
+		root.addView(shl);
+		Button shBtn = new Button(c);
+		shBtn.setAllCaps(false);
+		Runnable shLabel = () -> shBtn.setText(!s.shaderOn ? "Shader: mati  \u25B8 atur" : "Shader: " + ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.parse(s.shader).size() + " pass-set (" + (ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.parse(s.shader).isEmpty() ? "kosong" : ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.nameOf(c, ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.parse(s.shader).get(0))) + ") \u25B8 atur");
+		shLabel.run();
+		shBtn.setOnClickListener(v -> ru.playsoftware.j2meloader.engine.gl.ShaderDialog.show(c, s));
+		root.addView(shBtn);
 		TextView pl = new TextView(c);
 		pl.setText("Properti JAD tambahan (untuk game yang butuh atribut dari file .jad; satu per baris: kunci: nilai; berlaku saat game dimulai)");
 		pl.setPadding(0, 18, 0, 2);

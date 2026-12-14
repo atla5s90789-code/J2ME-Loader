@@ -166,7 +166,7 @@ Ref VM::newStringUtf16(const u2* chars, int n) {
 	return s;
 }
 
-Ref VM::newString(const std::string& u) {
+static std::vector<u2> utf8Chars(const std::string& u) {
 	std::vector<u2> out;
 	out.reserve(u.size());
 	for (size_t i = 0; i < u.size();) {
@@ -176,13 +176,25 @@ Ref VM::newString(const std::string& u) {
 		else if ((c & 0xF0) == 0xE0 && i + 2 < u.size()) { out.push_back((u2)(((c & 0x0F) << 12) | ((u[i + 1] & 0x3F) << 6) | (u[i + 2] & 0x3F))); i += 3; }
 		else { out.push_back('?'); i++; }
 	}
+	return out;
+}
+
+Ref VM::newString(const std::string& u) {
+	std::vector<u2> out = utf8Chars(u);
 	return newStringUtf16(out.data(), (int)out.size());
 }
 
+// String literals (ldc): the first use of each is offered to the text dump and may be replaced by a translation.
 Ref VM::intern(const std::string& u) {
 	auto it = internMap.find(u);
 	if (it != internMap.end()) return it->second;
-	Ref s = newString(u);
+	std::vector<u2> chars = utf8Chars(u);
+	std::u16string rep;
+	Ref s;
+	if ((text.apply || text.capture) && text.process((const char16_t*)chars.data(), chars.size(), true, rep))
+		s = newStringUtf16((const u2*)rep.data(), (int)rep.size());
+	else
+		s = newStringUtf16(chars.data(), (int)chars.size());
 	if (s) { internMap[u] = s; internRoots.push_back(s); }
 	return s;
 }

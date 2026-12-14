@@ -147,7 +147,7 @@ public class TextEditorActivity extends Activity {
 		}
 		adapter.notifyDataSetChanged();
 		status.setText(store.size() + " teks ditemukan, " + store.translated() + " sudah diterjemahkan. Teks baru muncul saat game dimainkan "
-				+ "(termasuk teks yang tersembunyi/terkompresi, selama ditampilkan dengan font game). Teks berupa gambar belum didukung.");
+				+ "(termasuk teks tersembunyi/terkompresi dan game berfont bitmap). Teks yang berupa gambar utuh belum didukung. Daftar bisa berisi entri teknis; gunakan pencarian.");
 	}
 
 	private void edit(String key) {

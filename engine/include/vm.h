@@ -189,9 +189,50 @@ struct TextHook {
 	std::mutex mu;
 	std::unordered_map<std::u16string, std::u16string> map;
 	std::unordered_set<std::u16string> seen;
+	std::unordered_map<std::u16string, int> skeletons;   // digit-normalised text -> how many variants were captured
 	std::vector<std::u16string> log;
 	size_t taken = 0;
 	bool capture = false, apply = false;
+
+	// cheap shape test: does this look like text meant for a person (not a resource name, class name, number...)?
+	static bool looksLikeText(const char16_t* s, size_t n) {
+		if (n < 2 || n > 400) return false;
+		int letters = 0; bool space = false, wide = false;
+		for (size_t i = 0; i < n; i++) {
+			char16_t c = s[i];
+			if (c >= 0x80) { letters++; wide = true; }
+			else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) letters++;
+			else if (c == ' ' || c == '\n') space = true;
+			else if (c == '/' && !space && i == 0) return false;
+		}
+		if (letters < 2 && !wide) return false;
+		if (!space) {
+			// resource names, class names, MIME types, thread names
+			size_t dot = n; for (size_t i = n; i-- > 0;) if (s[i] == '.') { dot = i; break; }
+			if (dot != n && n - dot >= 3 && n - dot <= 5) { bool ext = true; for (size_t i = dot + 1; i < n; i++) if (!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= '0' && s[i] <= '9'))) ext = false; if (ext) return false; }
+			for (size_t i = 0; i < n; i++) if (s[i] == '/' || s[i] == '_' || s[i] == '$' || s[i] == '=' ) return false;
+			if (n > 7 && s[0] == 'T' && s[1] == 'h' && s[2] == 'r' && s[3] == 'e' && s[4] == 'a' && s[5] == 'd' && s[6] == '-') return false;
+			if (n == 4 && ((s[0] == 'n' && s[1] == 'u') || (s[0] == 't' && s[1] == 'r'))) return false;   // null / true
+			if (n == 5 && s[0] == 'f' && s[1] == 'a' && s[2] == 'l') return false;                         // false
+		}
+		return true;
+	}
+
+	// Called for every candidate string. Records new texts (when capturing) and returns true with the user's replacement
+	// when there is one.
+	bool process(const char16_t* s, size_t n, bool cap, std::u16string& rep) {
+		if (!apply && !(cap && capture)) return false;
+		if (!looksLikeText(s, n)) return false;
+		std::u16string k(s, n);
+		std::lock_guard<std::mutex> lk(mu);
+		if (cap && capture && log.size() < 40000 && !seen.count(k)) {
+			std::u16string sk = k; for (auto& c : sk) if (c >= '0' && c <= '9') c = '#';
+			int& cnt = skeletons[sk];
+			if (cnt < 3) { cnt++; seen.insert(k); log.push_back(k); }
+		}
+		if (apply) { auto it = map.find(k); if (it != map.end()) { rep = it->second; return true; } }
+		return false;
+	}
 };
 
 // ---- the VM -------------------------------------------------------------------------------------

@@ -9,7 +9,11 @@ public final class String {
 	public String(char[] c, int off, int n) {
 		if (off < 0 || n < 0 || off + n > c.length) throw new StringIndexOutOfBoundsException();
 		value = new char[n]; count = n; System.arraycopy(c, off, value, 0, n);
+		String t = tr1(this);
+		if (t != null) { value = t.value; count = t.count; }
 	}
+	/** Text capture/translation hook (null = unchanged). */
+	static native String tr1(String s);
 	public String(StringBuffer sb) { this(sb.toString()); }
 	public String(byte[] b) { this(b, 0, b.length); }
 	public String(byte[] b, int off, int n) { init(b, off, n, null); }
@@ -19,6 +23,8 @@ public final class String {
 		if (off < 0 || n < 0 || off + n > b.length) throw new IndexOutOfBoundsException();
 		char[] c = decode(b, off, n, enc);
 		value = c; count = c.length;
+		String t = tr1(this);
+		if (t != null) { value = t.value; count = t.count; }
 	}
 	private static native char[] decode(byte[] b, int off, int n, String enc);
 	private static native byte[] encode(char[] c, int n, String enc);

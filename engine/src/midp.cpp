@@ -152,21 +152,19 @@ void registerMidpNatives(VM& vm) {
 	// text capture + translation: returns the replacement string, or null when the text is unchanged
 	NAT("javax/microedition/lcdui/Graphics.tr0(Ljava/lang/String;Z)Ljava/lang/String;", {
 		TextHook& th = vm.text; Ref s = a[0]; bool cap = a[1] != 0; a[0] = 0;
-		if (!s || (!th.apply && !(cap && th.capture))) return;
+		if (!s) return;
 		Ref arr = *vm.fieldPtr(s, vm.strValueSlot); int n = (int)*vm.fieldPtr(s, vm.strCountSlot);
-		if (!arr || n <= 0 || n > 400) return;
-		std::u16string k((const char16_t*)vm.arrData(arr), (size_t)n);
-		std::u16string rep; bool hit = false;
-		{
-			std::lock_guard<std::mutex> lk(th.mu);
-			if (th.apply) { auto it = th.map.find(k); if (it != th.map.end()) { rep = it->second; hit = true; } }
-			if (cap && th.capture && th.log.size() < 40000 && !th.seen.count(k)) {
-				bool letter = false;
-				for (char16_t c : k) if (c >= 0x80 || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) { letter = true; break; }
-				if (letter && !(n == 1 && k[0] < 0x80)) { th.seen.insert(k); th.log.push_back(k); }
-			}
-		}
-		if (hit) a[0] = vm.newStringUtf16((const u2*)rep.data(), (int)rep.size()); })
+		if (!arr || n <= 0) return;
+		std::u16string rep;
+		if (th.process((const char16_t*)vm.arrData(arr), (size_t)n, cap, rep)) a[0] = vm.newStringUtf16((const u2*)rep.data(), (int)rep.size()); })
+	// same for strings created from char arrays / decoded bytes (games that draw with bitmap fonts never call drawString)
+	NAT("java/lang/String.tr1(Ljava/lang/String;)Ljava/lang/String;", {
+		TextHook& th = vm.text; Ref s = a[0]; a[0] = 0;
+		if (!s || (!th.apply && !th.capture)) return;
+		Ref arr = *vm.fieldPtr(s, vm.strValueSlot); int n = (int)*vm.fieldPtr(s, vm.strCountSlot);
+		if (!arr || n <= 0) return;
+		std::u16string rep;
+		if (th.process((const char16_t*)vm.arrData(arr), (size_t)n, true, rep)) a[0] = vm.newStringUtf16((const u2*)rep.data(), (int)rep.size()); })
 	NAT("javax/microedition/lcdui/Font.advance0(IZC)I", { a[0] = advanceOf(vm, (u2)a[2], I(0), a[1] != 0); })
 	NAT("javax/microedition/lcdui/Image.decode0([BII)[I", {
 		const u1* d = vm.arrData(a[0]) + I(1); int n = I(2), w = 0, h = 0; std::vector<u4> px;

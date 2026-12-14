@@ -124,7 +124,7 @@ static int textAddTsv(Engine* e, const std::string& data) {
 		size_t tab = line.find('\t'); if (tab == std::string::npos || line[0] == '#') continue;
 		std::u16string k = unesc(utf8ToU16(line.substr(0, tab))), v = unesc(utf8ToU16(line.substr(tab + 1)));
 		if (k.empty() || v.empty() || k == v) continue;
-		e->vm.text.map[k] = v; n++;
+		e->vm.text.map[k] = v; e->vm.text.seen.insert(v); n++;
 	}
 	return n;
 }
@@ -421,7 +421,7 @@ FN(void, nTextSetMap)(JNIEnv* env, jclass, jlong h, jobjectArray keys, jobjectAr
 	}
 	std::lock_guard<std::mutex> lk(e->vm.text.mu);
 	if (clear) e->vm.text.map.clear();
-	for (auto& p : tmp) { if (p.first == p.second) e->vm.text.map.erase(p.first); else e->vm.text.map[p.first] = p.second; }
+	for (auto& p : tmp) { if (p.first == p.second) e->vm.text.map.erase(p.first); else { e->vm.text.map[p.first] = p.second; e->vm.text.seen.insert(p.second); } }
 }
 // texts found since the last call
 FN(jobjectArray, nTextTake)(JNIEnv* env, jclass, jlong h) {

@@ -61,7 +61,7 @@ public class TextEditorActivity extends Activity {
 		java.util.LinkedHashMap<String, String> m = new java.util.LinkedHashMap<>();
 		for (int i = 0; i < kv[0].length; i++) m.put(kv[0][i], kv[1][i]);
 		JarPatcher.Result r = JarPatcher.build(new File(appPath, "res.jar"), m, store.overlayTsv(), out, new ru.playsoftware.j2meloader.engine.EngineSettings(c, appPath).textKeepSize);
-		return r.overlayPairs + " teks terjemahan, " + r.classStrings + " string di kode, " + r.resourcesPatched + " berkas teks & " + r.tablesPatched + " tabel teks diganti langsung";
+		return r.overlayPairs + " teks terjemahan, " + r.classStrings + " string di kode, " + r.resourcesPatched + " berkas teks & " + r.tablesPatched + " tabel & " + r.runFiles + " berkas data teks diganti langsung";
 	}
 
 	@Override

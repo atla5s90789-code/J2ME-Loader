@@ -187,6 +187,23 @@ void VM::replaceStrings(const std::vector<std::pair<std::u16string, std::u16stri
 		ObjHdr* h = hdr(p);
 		u4 sz = h->size;
 		if (sz < 16) break;
+		if (h->kind == AT_BYTE && isObj(p)) {   // packed text inside byte arrays (C-style strings)
+			int len = arrLen(p);
+			if (len >= 4 && len <= 700000) {
+				u1* d = arrData(p);
+				TextHook::forRuns(d, (size_t)len, [&](size_t a, size_t b) {
+					std::u16string k = TextHook::latin1(d + a, b - a);
+					auto it = idx.find(k);
+					if (it == idx.end()) return;
+					const std::u16string& to = pairs[it->second].second;
+					if (to.size() > k.size()) return;
+					for (size_t i = 0; i < to.size(); i++) d[a + i] = to[i] < 256 ? (u1)to[i] : (u1)'?';
+					u1 fill = (b < (size_t)len && d[b] == 0) ? 0 : ' ';
+					for (size_t i = to.size(); i < k.size(); i++) d[a + i] = fill;
+					counts[it->second]++;
+				});
+			}
+		}
 		if (h->kind == 0 && h->cls == cString->id && isObj(p)) {
 			Ref arr = *fieldPtr(p, strValueSlot);
 			int n = (int)*fieldPtr(p, strCountSlot);

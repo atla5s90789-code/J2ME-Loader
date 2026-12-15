@@ -33,7 +33,7 @@ public final class JarPatcher {
 	public static final String OVERLAY = "META-INF/jl-translate.tsv";
 
 	public static final class Result {
-		public int classStrings, classesPatched, resourcesPatched, overlayPairs, tablesPatched;
+		public int classStrings, classesPatched, resourcesPatched, overlayPairs, tablesPatched, runFiles;
 	}
 
 	private static final String[] TEXT_EXT = {".txt", ".properties", ".xml", ".csv", ".json", ".lng", ".lang", ".ini", ".html", ".htm"};
@@ -76,6 +76,7 @@ public final class JarPatcher {
 					} else if (!isMedia(lower)) {
 						byte[] nd = patchTable(data, p, keepSize);
 						if (nd != null) { data = nd; r.tablesPatched++; }
+						else if (!isTable(data)) { nd = patchRuns(data, p); if (nd != null) { data = nd; r.runFiles++; } }
 					}
 				}
 				zo.putNextEntry(ne);
@@ -94,6 +95,49 @@ public final class JarPatcher {
 	private static boolean isText(String lower) {
 		for (String x : TEXT_EXT) if (lower.endsWith(x)) return true;
 		return false;
+	}
+
+	private static boolean isTable(byte[] d) {
+		return d.length >= 40 && d[0] == 0 && d[1] == 0 && parse(d, 0, new ArrayList<>(), new int[]{4000});
+	}
+
+	/** Plain text runs inside binary data (C-style strings): replaced in place when the translation is not longer. */
+	static byte[] patchRuns(byte[] d, Map<String, String> p) {
+		if (d.length < 16 || d.length > 700000) return null;
+		int c0 = d[0] & 0xFF, c1 = d[1] & 0xFF;
+		if (c0 == 0x89 || (c0 == 0xFF && c1 == 0xD8) || (c0 == 'G' && c1 == 'I') || (c0 == 'R' && c1 == 'I') || (c0 == 'M' && c1 == 'T') || (c0 == 'P' && c1 == 'K')) return null;
+		byte[] o = d.clone();
+		boolean changed = false;
+		int n = d.length, i = 0;
+		while (i < n) {
+			if (!runByte(d[i])) { i++; continue; }
+			int j = i, letters = 0, hi = 0, spaces = 0;
+			while (j < n && runByte(d[j])) {
+				int c = d[j] & 0xFF;
+				if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) letters++; else if (c == ' ') spaces++; else if (c >= 0x80) hi++;
+				j++;
+			}
+			int L = j - i;
+			if (L >= 4 && letters >= 4 && (letters + spaces) * 10 >= L * 7 && hi * 4 <= L) {
+				String k = new String(d, i, L, StandardCharsets.ISO_8859_1);
+				String rep = p.get(k);
+				if (rep != null) {
+					byte[] rb = rep.getBytes(StandardCharsets.ISO_8859_1);
+					if (rb.length <= L) {
+						byte fill = (j < n && d[j] == 0) ? 0 : (byte) ' ';
+						for (int x = 0; x < L; x++) o[i + x] = x < rb.length ? rb[x] : fill;
+						changed = true;
+					}
+				}
+			}
+			i = j;
+		}
+		return changed ? o : null;
+	}
+
+	private static boolean runByte(byte b) {
+		int c = b & 0xFF;
+		return (c >= 0x20 && c < 0x7F) || c >= 0xA0;
 	}
 
 	private static boolean isMedia(String lower) {

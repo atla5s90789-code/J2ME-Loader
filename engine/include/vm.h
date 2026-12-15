@@ -271,12 +271,49 @@ struct TextHook {
 		return false;
 	}
 
+
+	// Plain text runs inside binary data (C-style strings in packed game files): printable bytes, at least 4 letters.
+	static bool runByte(u1 c) { return (c >= 0x20 && c < 0x7F) || c >= 0xA0; }
+	template <class F> static void forRuns(const u1* d, size_t n, F f) {
+		size_t i = 0;
+		while (i < n) {
+			if (!runByte(d[i])) { i++; continue; }
+			size_t j = i; int letters = 0, hi = 0, spaces = 0;
+			while (j < n && runByte(d[j])) { u1 c = d[j]; if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) letters++; else if (c == ' ') spaces++; else if (c >= 0x80) hi++; j++; }
+			size_t L = j - i;
+			if (L >= 4 && letters >= 4 && (size_t)(letters + spaces) * 10 >= L * 7 && hi * 4 <= (int)L) f(i, j);
+			i = j;
+		}
+	}
+	static std::u16string latin1(const u1* p, size_t n) { std::u16string o; for (size_t i = 0; i < n; i++) o += (char16_t)p[i]; return o; }
+	// Offers every text run of a resource to the dump and overwrites translated ones in place (only when the translation fits).
+	bool processRuns(std::vector<u1>& d) {
+		if (!apply && !capture) return false;
+		if (d.size() < 16 || d.size() > 700000) return false;
+		if (d[0] == 0x89 || (d[0] == 0xFF && d[1] == 0xD8) || (d[0] == 'G' && d[1] == 'I') || (d[0] == 'R' && d[1] == 'I') || (d[0] == 'M' && d[1] == 'T') || (d[0] == 'P' && d[1] == 'K')) return false;
+		bool changed = false;
+		std::vector<std::pair<size_t, size_t>> runs;
+		forRuns(d.data(), d.size(), [&](size_t a, size_t b) { runs.push_back({a, b}); });
+		for (auto& r : runs) {
+			std::u16string k = latin1(&d[r.first], r.second - r.first), rep;
+			if (!process(k.data(), k.size(), true, rep)) continue;
+			if (rep.size() > k.size()) continue;
+			for (size_t i = 0; i < rep.size(); i++) d[r.first + i] = rep[i] < 256 ? (u1)rep[i] : (u1)'?';
+			u1 fill = (r.second < d.size() && d[r.second] == 0) ? 0 : ' ';
+			for (size_t i = rep.size(); i < k.size(); i++) d[r.first + i] = fill;
+			changed = true;
+		}
+		return changed;
+	}
+	bool tableHit = false;
 	bool processTable(std::vector<u1>& d) {
+		tableHit = false;
 		if (!apply && !capture) return false;
 		size_t len = d.size();
 		if (len < 40 || len > 800000 || d[0] != 0 || d[1] != 0) return false;
 		std::vector<TSec> secs; int budget = 4000;
 		if (!tableParse(d, 0, secs, budget) || secs.empty()) return false;
+		tableHit = true;
 		auto v = [&](size_t i) -> size_t { return ((size_t)d[i] << 8) | d[i + 1]; };
 		bool hi = false, utf8ok = true;
 		for (auto& sc : secs) for (size_t i = sc.bs; i < sc.bs + sc.L; i++) if (d[i] >= 0x80) hi = true;

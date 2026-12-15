@@ -154,7 +154,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		new Thread(() -> {
 			String msg;
 			try (java.io.OutputStream o = getContentResolver().openOutputStream(uri)) {
-				msg = "JAR dibuat: " + ru.playsoftware.j2meloader.engine.text.TextEditorActivity.buildJar(textStore, appPath, o);
+				msg = "JAR dibuat: " + ru.playsoftware.j2meloader.engine.text.TextEditorActivity.buildJar(this, textStore, appPath, o);
 			} catch (Throwable t) {
 				msg = "Gagal membuat JAR: " + t;
 			}
@@ -163,15 +163,50 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		}, "BuildJar").start();
 	}
 
-	/** Pushes the text table and flags to the running engine. */
+	private final java.util.HashMap<String, String> lastEff = new java.util.HashMap<>();
+	private boolean firstTextPush = true;
+
+	/**
+	 * Pushes the text table and flags to the running engine (engine thread). Texts already in memory are changed in place,
+	 * so edits show up without leaving the game; texts the game only reads at start (text tables) need a reload.
+	 */
 	private void pushText() {
 		long h = handle;
 		if (h == 0 || settings == null) return;
-		NativeEngine.nTextConfig(h, settings.textCapture, settings.textApply, true);
-		if (settings.textApply) {
-			String[][] kv = textStore.arrays();
-			NativeEngine.nTextSetMap(h, kv[0], kv[1], false);
+		NativeEngine.nTextConfig(h, settings.textCapture, settings.textApply, true, settings.textKeepSize);
+		String[][] kv = textStore.arrays();
+		boolean apply = settings.textApply;
+		if (apply) NativeEngine.nTextSetMap(h, kv[0], kv[1], false);
+		java.util.ArrayList<String> ks = new java.util.ArrayList<>(), fr = new java.util.ArrayList<>(), to = new java.util.ArrayList<>();
+		for (int i = 0; i < kv[0].length; i++) {
+			String k = kv[0][i], eff = apply ? kv[1][i] : k;
+			String prev = lastEff.get(k);
+			if (prev == null) prev = k;
+			if (!firstTextPush && !eff.equals(prev)) { ks.add(k); fr.add(prev); to.add(eff); }
+			lastEff.put(k, eff);
 		}
+		firstTextPush = false;
+		if (ks.isEmpty()) return;
+		boolean[] ok = NativeEngine.nTextLive(h, ks.toArray(new String[0]), fr.toArray(new String[0]), to.toArray(new String[0]));
+		int need = 0;
+		for (boolean b : ok) if (!b) need++;
+		if (need > 0) {
+			final int n = need;
+			runOnUiThread(() -> askReload(n));
+		}
+	}
+
+	private void askReload(int n) {
+		if (isFinishing()) return;
+		EngineTheme.builder(this)
+				.setTitle("Muat ulang game?")
+				.setMessage(n + " teks yang diubah hanya dibaca game saat mulai, jadi baru berubah setelah game dimuat ulang. Teks lain sudah berubah langsung. Muat ulang sekarang?")
+				.setPositiveButton("Muat ulang", (d, w) -> {
+					ru.playsoftware.j2meloader.engine.text.EngineJarMark.mark(this, appPath, textStore);
+					recreate();
+				})
+				.setNegativeButton("Nanti", null)
+				.show();
 	}
 
 	/** Moves texts the game showed since the last call into the table. */

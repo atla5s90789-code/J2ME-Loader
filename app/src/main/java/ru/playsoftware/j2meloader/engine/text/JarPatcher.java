@@ -33,12 +33,12 @@ public final class JarPatcher {
 	public static final String OVERLAY = "META-INF/jl-translate.tsv";
 
 	public static final class Result {
-		public int classStrings, classesPatched, resourcesPatched, overlayPairs;
+		public int classStrings, classesPatched, resourcesPatched, overlayPairs, tablesPatched;
 	}
 
 	private static final String[] TEXT_EXT = {".txt", ".properties", ".xml", ".csv", ".json", ".lng", ".lang", ".ini", ".html", ".htm"};
 
-	public static Result build(File in, Map<String, String> pairs, String overlay, OutputStream out) throws IOException {
+	public static Result build(File in, Map<String, String> pairs, String overlay, OutputStream out, boolean keepSize) throws IOException {
 		Result r = new Result();
 		Map<String, String> p = new HashMap<>();
 		for (Map.Entry<String, String> e : pairs.entrySet())
@@ -73,6 +73,9 @@ public final class JarPatcher {
 					} else if (isText(lower)) {
 						byte[] nd = patchText(data, p, longFirst);
 						if (nd != null) { data = nd; r.resourcesPatched++; }
+					} else if (!isMedia(lower)) {
+						byte[] nd = patchTable(data, p, keepSize);
+						if (nd != null) { data = nd; r.tablesPatched++; }
 					}
 				}
 				zo.putNextEntry(ne);
@@ -91,6 +94,102 @@ public final class JarPatcher {
 	private static boolean isText(String lower) {
 		for (String x : TEXT_EXT) if (lower.endsWith(x)) return true;
 		return false;
+	}
+
+	private static boolean isMedia(String lower) {
+		for (String x : new String[]{".png", ".jpg", ".gif", ".mid", ".midi", ".wav", ".amr", ".mp3", ".mp4", ".3gp", ".mf", ".jar"}) if (lower.endsWith(x)) return true;
+		return false;
+	}
+
+	/** One section of a text table: m u16 offsets at p, text of length L at bs; eof = the last string runs to the end. */
+	private static final class Sec { int p, m, bs, L; boolean eof; }
+
+	private static boolean parse(byte[] d, int p, List<Sec> secs, int[] budget) {
+		int n = d.length;
+		if (p >= n) return true;
+		if (p + 4 > n || u16(d, p) != 0) return false;
+		int prev = 0;
+		for (int m = 2; p + 2 * m <= n && m <= 6000; m++) {
+			int b = u16(d, p + 2 * (m - 1));
+			if (b < prev) break;
+			prev = b;
+			int end = p + 2 * m + b;
+			if (end <= n && (end == n || (end + 4 <= n && u16(d, end) == 0))) {
+				if (--budget[0] < 0) return false;
+				Sec sc = new Sec();
+				sc.p = p; sc.m = m; sc.bs = p + 2 * m; sc.L = b; sc.eof = false;
+				secs.add(sc);
+				if (parse(d, end, secs, budget)) return true;
+				secs.remove(secs.size() - 1);
+			}
+		}
+		prev = 0;
+		for (int k = 2; k < (n - p) / 2 && k <= 6000; k++) {
+			int b = u16(d, p + 2 * (k - 1));
+			if (b < prev) break;
+			prev = b;
+			int st = p + 2 * k;
+			if (st + 8 > n) break;
+			boolean pr = true;
+			for (int j = 0; j < 8; j++) if ((d[st + j] & 0xFF) < 32 || (d[st + j] & 0xFF) > 126) { pr = false; break; }
+			if (pr && prev <= n - st) {
+				Sec sc = new Sec();
+				sc.p = p; sc.m = k; sc.bs = st; sc.L = n - st; sc.eof = true;
+				secs.add(sc);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Text tables of EA-style games: sections of u16 big-endian string start offsets followed by the strings packed back to
+	 * back. Returns the file rebuilt with the translations, or null when this is not such a table / nothing matches.
+	 */
+	static byte[] patchTable(byte[] d, Map<String, String> p, boolean keepSize) {
+		int len = d.length;
+		if (len < 40 || len > 800000 || d[0] != 0 || d[1] != 0) return null;
+		List<Sec> secs = new ArrayList<>();
+		if (!parse(d, 0, secs, new int[]{4000}) || secs.isEmpty()) return null;
+		boolean hi = false;
+		for (Sec sc : secs) for (int i = sc.bs; i < sc.bs + sc.L; i++) if ((d[i] & 0xFF) >= 0x80) { hi = true; break; }
+		java.nio.charset.Charset cs = StandardCharsets.ISO_8859_1;
+		if (hi) {
+			try {
+				for (Sec sc : secs) StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(d, sc.bs, sc.L));
+				cs = StandardCharsets.UTF_8;
+			} catch (CharacterCodingException e) { /* Latin-1 */ }
+		}
+		ByteArrayOutputStream nd = new ByteArrayOutputStream(len + 256);
+		boolean changed = false;
+		for (Sec sc : secs) {
+			int nStr = sc.eof ? sc.m : sc.m - 1;
+			byte[][] out = new byte[nStr][];
+			boolean ch = false;
+			int total = 0;
+			for (int i = 0; i < nStr; i++) {
+				int a = u16(d, sc.p + 2 * i);
+				int b = (i + 1 < nStr || !sc.eof) ? u16(d, sc.p + 2 * (i + 1)) : sc.L;
+				String t = new String(d, sc.bs + a, b - a, cs);
+				String rep = p.get(t);
+				byte[] rb = rep == null ? null : rep.getBytes(cs);
+				if (rb != null && keepSize) { if (rb.length > b - a) rb = null; else { byte[] pd = new byte[b - a]; java.util.Arrays.fill(pd, (byte) ' '); System.arraycopy(rb, 0, pd, 0, rb.length); rb = pd; } }
+				if (rb != null) { out[i] = rb; ch = true; }
+				else { out[i] = new byte[b - a]; System.arraycopy(d, sc.bs + a, out[i], 0, b - a); }
+				total += out[i].length;
+			}
+			if (!ch || total > 65535) { nd.write(d, sc.p, sc.bs + sc.L - sc.p); continue; }
+			changed = true;
+			int off = 0;
+			for (int i = 0; i < nStr; i++) { nd.write(off >> 8); nd.write(off); off += out[i].length; }
+			if (!sc.eof) { nd.write(off >> 8); nd.write(off); }
+			for (byte[] o : out) nd.write(o, 0, o.length);
+		}
+		return changed ? nd.toByteArray() : null;
+	}
+
+	private static int u16(byte[] d, int i) {
+		return ((d[i] & 0xFF) << 8) | (d[i + 1] & 0xFF);
 	}
 
 	private static byte[] readAll(InputStream in) throws IOException {

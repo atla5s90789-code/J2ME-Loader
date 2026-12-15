@@ -156,7 +156,7 @@ void registerMidpNatives(VM& vm) {
 		Ref arr = *vm.fieldPtr(s, vm.strValueSlot); int n = (int)*vm.fieldPtr(s, vm.strCountSlot);
 		if (!arr || n <= 0) return;
 		std::u16string rep;
-		if (th.process((const char16_t*)vm.arrData(arr), (size_t)n, cap, rep)) a[0] = vm.newStringUtf16((const u2*)rep.data(), (int)rep.size()); })
+		if (th.process((const char16_t*)vm.arrData(arr), (size_t)n, cap, rep, true)) a[0] = vm.newStringUtf16((const u2*)rep.data(), (int)rep.size()); })
 	// same for strings created from char arrays / decoded bytes (games that draw with bitmap fonts never call drawString)
 	NAT("java/lang/String.tr1(Ljava/lang/String;)Ljava/lang/String;", {
 		TextHook& th = vm.text; Ref s = a[0]; a[0] = 0;

@@ -399,10 +399,11 @@ FN(jboolean, nLoad)(JNIEnv* env, jclass, jlong h, jstring jpath) {
 	return r;
 }
 
-FN(void, nTextConfig)(JNIEnv*, jclass, jlong h, jboolean capture, jboolean apply, jboolean keepJar) {
+FN(void, nTextConfig)(JNIEnv*, jclass, jlong h, jboolean capture, jboolean apply, jboolean keepJar, jboolean keepSize) {
 	Engine* e = (Engine*)(intptr_t)h; if (!e) return;
 	std::lock_guard<std::mutex> lk(e->vm.text.mu);
 	e->vm.text.capture = capture;
+	e->vm.text.keepSize = keepSize;
 	e->vm.text.apply = apply || (keepJar && !e->vm.text.map.empty());
 }
 FN(void, nTextSetMap)(JNIEnv* env, jclass, jlong h, jobjectArray keys, jobjectArray vals, jboolean clear) {
@@ -436,6 +437,27 @@ FN(jobjectArray, nTextTake)(JNIEnv* env, jclass, jlong h) {
 	}
 	jobjectArray r = env->NewObjectArray((jsize)out.size(), sc, nullptr);
 	for (size_t i = 0; i < out.size(); i++) { jstring js = env->NewString((const jchar*)out[i].data(), (jsize)out[i].size()); env->SetObjectArrayElement(r, (jsize)i, js); env->DeleteLocalRef(js); }
+	return r;
+}
+
+// Live update on the engine thread: strings already in memory are changed in place. Returns, per entry, whether the
+// change is visible without restarting (strings were patched, or the game draws that text with drawString on the spot).
+FN(jbooleanArray, nTextLive)(JNIEnv* env, jclass, jlong h, jobjectArray keys, jobjectArray froms, jobjectArray tos) {
+	Engine* e = (Engine*)(intptr_t)h;
+	jsize n = keys ? env->GetArrayLength(keys) : 0;
+	jbooleanArray r = env->NewBooleanArray(n);
+	if (!e || n == 0) return r;
+	auto get = [&](jobjectArray a, jsize i) { jstring s = (jstring)env->GetObjectArrayElement(a, i); std::u16string o; if (s) { const jchar* c = env->GetStringChars(s, nullptr); o.assign((const char16_t*)c, env->GetStringLength(s)); env->ReleaseStringChars(s, c); env->DeleteLocalRef(s); } return o; };
+	std::vector<std::pair<std::u16string, std::u16string>> pairs; std::vector<std::u16string> ks;
+	for (jsize i = 0; i < n; i++) { ks.push_back(get(keys, i)); pairs.emplace_back(get(froms, i), get(tos, i)); }
+	std::vector<int> counts;
+	e->vm.replaceStrings(pairs, counts);
+	std::vector<jboolean> ok(n);
+	{
+		std::lock_guard<std::mutex> lk(e->vm.text.mu);
+		for (jsize i = 0; i < n; i++) ok[i] = counts[i] > 0 || e->vm.text.drawn.count(ks[i]) ? JNI_TRUE : JNI_FALSE;
+	}
+	env->SetBooleanArrayRegion(r, 0, n, ok.data());
 	return r;
 }
 

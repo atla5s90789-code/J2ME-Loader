@@ -106,9 +106,14 @@ int main(int argc, char** argv) {
 		}
 	};
 	std::map<int, std::map<std::string, int>> prof;
+	bool liveDone = false;
 	auto runAll = [&](int from) {
 		for (int step = from; step < 100000; step++) {
 			feedKeys();
+			if (getenv("LIVE_AT") && !liveDone && (int)vm->now >= atoi(getenv("LIVE_AT"))) {   // LIVE_FROM / LIVE_TO: change strings already in memory
+				liveDone = true; std::string f = getenv("LIVE_FROM"), t2 = getenv("LIVE_TO");
+				std::vector<std::pair<std::u16string, std::u16string>> pr{{std::u16string(f.begin(), f.end()), std::u16string(t2.begin(), t2.end())}}; std::vector<int> cn; vm->replaceStrings(pr, cn); fprintf(stderr, "live replaced %d strings\n", cn[0]);
+			}
 			if ((int)vm->now >= maxMs) break;
 			vm->run(getenv("BUDGET") ? atoi(getenv("BUDGET")) : 200000);
 			if (getenv("PROFILE")) for (int ti = 0; ti < MAX_THREADS; ti++) { Thread& th = vm->threads[ti]; if (th.state == 0 || th.nframes == 0) continue; Method* m = vm->methodsById[th.frames[th.nframes - 1].method]; prof[ti][m->cls->name + "." + m->name + m->desc + " pc=" + std::to_string(th.frames[th.nframes - 1].pc / 16 * 16)]++; }

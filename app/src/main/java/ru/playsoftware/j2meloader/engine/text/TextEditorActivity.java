@@ -56,12 +56,12 @@ public class TextEditorActivity extends Activity {
 	}
 
 	/** Builds the new JAR from the game's original res.jar into the stream. Returns a one-line summary. */
-	public static String buildJar(TextStore store, String appPath, OutputStream out) throws Exception {
+	public static String buildJar(android.content.Context c, TextStore store, String appPath, OutputStream out) throws Exception {
 		String[][] kv = store.arrays();
 		java.util.LinkedHashMap<String, String> m = new java.util.LinkedHashMap<>();
 		for (int i = 0; i < kv[0].length; i++) m.put(kv[0][i], kv[1][i]);
-		JarPatcher.Result r = JarPatcher.build(new File(appPath, "res.jar"), m, store.overlayTsv(), out);
-		return r.overlayPairs + " teks terjemahan, " + r.classStrings + " string di kode & " + r.resourcesPatched + " berkas teks diganti langsung";
+		JarPatcher.Result r = JarPatcher.build(new File(appPath, "res.jar"), m, store.overlayTsv(), out, new ru.playsoftware.j2meloader.engine.EngineSettings(c, appPath).textKeepSize);
+		return r.overlayPairs + " teks terjemahan, " + r.classStrings + " string di kode, " + r.resourcesPatched + " berkas teks & " + r.tablesPatched + " tabel teks diganti langsung";
 	}
 
 	@Override
@@ -222,7 +222,7 @@ public class TextEditorActivity extends Activity {
 					store.save();
 					msg = "Impor selesai: " + n + " baris diperbarui/ditambah";
 				} else {
-					try (OutputStream o = getContentResolver().openOutputStream(uri)) { msg = "JAR dibuat: " + buildJar(store, appPath, o); }
+					try (OutputStream o = getContentResolver().openOutputStream(uri)) { msg = "JAR dibuat: " + buildJar(this, store, appPath, o); }
 					EngineJarMark.mark(this, appPath, store);
 				}
 			} catch (Throwable t) {

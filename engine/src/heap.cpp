@@ -166,6 +166,45 @@ Ref VM::newStringUtf16(const u2* chars, int n) {
 	return s;
 }
 
+void VM::replaceStrings(const std::vector<std::pair<std::u16string, std::u16string>>& pairs, std::vector<int>& counts) {
+	counts.assign(pairs.size(), 0);
+	if (pairs.empty() || !cString) return;
+	std::unordered_map<std::u16string, size_t> idx;
+	for (size_t i = 0; i < pairs.size(); i++) idx[pairs[i].first] = i;
+	// replacement arrays are allocated up front and pinned; no collection can run while strings are patched
+	bytesSinceGc = 0;
+	std::vector<Ref> arrs(pairs.size(), 0);
+	Class* ca = arrayClassOf("[C");
+	for (size_t i = 0; i < pairs.size(); i++) {
+		bytesSinceGc = 0;
+		Ref arr = allocArray(ca, (i4)pairs[i].second.size());
+		if (!arr) continue;
+		if (!pairs[i].second.empty()) memcpy(arrData(arr), pairs[i].second.data(), pairs[i].second.size() * 2);
+		pins.push_back(arr);
+		arrs[i] = arr;
+	}
+	for (u4 p = heapStart; p < heapTop;) {
+		ObjHdr* h = hdr(p);
+		u4 sz = h->size;
+		if (sz < 16) break;
+		if (h->kind == 0 && h->cls == cString->id && isObj(p)) {
+			Ref arr = *fieldPtr(p, strValueSlot);
+			int n = (int)*fieldPtr(p, strCountSlot);
+			if (arr && n > 0 && n <= 1500) {
+				std::u16string k((const char16_t*)arrData(arr), (size_t)n);
+				auto it = idx.find(k);
+				if (it != idx.end() && arrs[it->second]) {
+					*fieldPtr(p, strValueSlot) = arrs[it->second];
+					*fieldPtr(p, strCountSlot) = (u4)pairs[it->second].second.size();
+					counts[it->second]++;
+				}
+			}
+		}
+		p += sz;
+	}
+	for (size_t i = 0; i < arrs.size(); i++) if (arrs[i]) pins.pop_back();
+}
+
 static std::vector<u2> utf8Chars(const std::string& u) {
 	std::vector<u2> out;
 	out.reserve(u.size());

@@ -28,7 +28,7 @@ public final class EngineSettings {
 	public int w = 240, h = 320, scale = 0, budget = 0, render3d = 1, rewind = 1, cpu = 1;   // budget 0 = automatic
 	public float speed = 1f;
 	public String layout = "", props = "";
-	public boolean shaderOn = true, textCapture = true, textApply = true, textAsk = true;
+	public boolean shaderOn = true, textCapture = true, textApply = true, textAsk = true, textKeepSize = false;
 	public String shader = ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.DEFAULT, shaderParams = "";
 	private final SharedPreferences sp;
 
@@ -37,14 +37,14 @@ public final class EngineSettings {
 		w = sp.getInt("w", 240); h = sp.getInt("h", 320); scale = sp.getInt("scale", 0);
 		budget = sp.getInt("budget", 0); rewind = sp.getInt("rewind", 1); cpu = sp.getInt("cpu", 1); render3d = sp.getInt("r3d", 1); speed = sp.getFloat("speed", 1f);
 		layout = sp.getString("layout", ""); props = sp.getString("props", "");
-		textCapture = sp.getBoolean("txCap", true); textApply = sp.getBoolean("txApply", true); textAsk = sp.getBoolean("txAsk", true);
+		textCapture = sp.getBoolean("txCap", true); textApply = sp.getBoolean("txApply", true); textAsk = sp.getBoolean("txAsk", true); textKeepSize = sp.getBoolean("txKeep", false);
 		shaderOn = sp.getBoolean("shOn", true); shader = sp.getString("shader", ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.DEFAULT); shaderParams = sp.getString("shParams", "");
 	}
 
 	public void save() {
 		sp.edit().putInt("w", w).putInt("h", h).putInt("scale", scale).putInt("budget", budget)
 				.putInt("r3d", render3d).putInt("rewind", rewind).putInt("cpu", cpu).putFloat("speed", speed).putString("layout", layout).putString("props", props)
-				.putBoolean("txCap", textCapture).putBoolean("txApply", textApply).putBoolean("txAsk", textAsk).putBoolean("shOn", shaderOn).putString("shader", shader).putString("shParams", shaderParams).apply();
+				.putBoolean("txCap", textCapture).putBoolean("txApply", textApply).putBoolean("txAsk", textAsk).putBoolean("txKeep", textKeepSize).putBoolean("shOn", shaderOn).putString("shader", shader).putString("shParams", shaderParams).apply();
 	}
 
 	private static int indexOf(int[] a, int v, int def) { for (int i = 0; i < a.length; i++) if (a[i] == v) return i; return def; }
@@ -109,6 +109,10 @@ public final class EngineSettings {
 		txAsk.setText("Tanya buat JAR baru saat memulai game bila teks diubah");
 		txAsk.setChecked(s.textAsk);
 		root.addView(txAsk);
+		android.widget.CheckBox txKeep = new android.widget.CheckBox(c);
+		txKeep.setText("Tabel teks: pertahankan panjang asli (aman; terjemahan lebih panjang dilewati, lebih pendek diberi spasi)");
+		txKeep.setChecked(s.textKeepSize);
+		root.addView(txKeep);
 		Button txBtn = new Button(c);
 		txBtn.setAllCaps(false);
 		txBtn.setText("Buka editor teks \u25B8");
@@ -141,7 +145,7 @@ public final class EngineSettings {
 					s.rewind = rewind.getSelectedItemPosition();
 					s.render3d = r3d.getSelectedItemPosition() + 1;
 					s.props = propsEdit.getText().toString();
-					s.textCapture = txCap.isChecked(); s.textApply = txApply.isChecked(); s.textAsk = txAsk.isChecked();
+					s.textCapture = txCap.isChecked(); s.textApply = txApply.isChecked(); s.textAsk = txAsk.isChecked(); s.textKeepSize = txKeep.isChecked();
 					s.save();
 					done.onDone(s, oldW != s.w || oldH != s.h);
 				})

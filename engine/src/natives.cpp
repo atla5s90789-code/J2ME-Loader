@@ -119,6 +119,7 @@ void registerCoreNatives(VM& vm) {
 	NAT("java/lang/Class.resource(Ljava/lang/String;)[B", {
 		std::vector<u1> d; std::string p = vm.stringToUtf8(a[0]);
 		if (!vm.host.loadResource || !vm.host.loadResource(p, d)) { a[0] = 0; return; }
+		if (vm.text.capture || vm.text.apply) vm.text.processTable(d);
 		Ref r = vm.allocArray(vm.arrayClassFor(nullptr, AT_BYTE), (i4)d.size());
 		if (!r) { vm.throwNew(t, "java/lang/OutOfMemoryError"); return; }
 		memcpy(vm.arrData(r), d.data(), d.size()); a[0] = r; })

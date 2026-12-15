@@ -189,14 +189,15 @@ struct TextHook {
 	std::mutex mu;
 	std::unordered_map<std::u16string, std::u16string> map;
 	std::unordered_set<std::u16string> seen;
+	std::unordered_set<std::u16string> drawn;            // texts the game drew with drawString (those translate on the spot)
 	std::unordered_map<std::u16string, int> skeletons;   // digit-normalised text -> how many variants were captured
 	std::vector<std::u16string> log;
 	size_t taken = 0;
-	bool capture = false, apply = false;
+	bool capture = false, apply = false, keepSize = false;   // keepSize: table strings keep their byte length (pad/skip)
 
 	// cheap shape test: does this look like text meant for a person (not a resource name, class name, number...)?
 	static bool looksLikeText(const char16_t* s, size_t n) {
-		if (n < 2 || n > 400) return false;
+		if (n < 2 || n > 1500) return false;
 		int letters = 0; bool space = false, wide = false;
 		for (size_t i = 0; i < n; i++) {
 			char16_t c = s[i];
@@ -220,11 +221,12 @@ struct TextHook {
 
 	// Called for every candidate string. Records new texts (when capturing) and returns true with the user's replacement
 	// when there is one.
-	bool process(const char16_t* s, size_t n, bool cap, std::u16string& rep) {
+	bool process(const char16_t* s, size_t n, bool cap, std::u16string& rep, bool draw = false) {
 		if (!apply && !(cap && capture)) return false;
 		if (!looksLikeText(s, n)) return false;
 		std::u16string k(s, n);
 		std::lock_guard<std::mutex> lk(mu);
+		if (draw && drawn.size() < 60000) drawn.insert(k);
 		if (cap && capture && log.size() < 40000 && !seen.count(k)) {
 			std::u16string sk = k; for (auto& c : sk) if (c >= '0' && c <= '9') c = '#';
 			int& cnt = skeletons[sk];
@@ -232,6 +234,86 @@ struct TextHook {
 		}
 		if (apply) { auto it = map.find(k); if (it != map.end()) { rep = it->second; return true; } }
 		return false;
+	}
+
+	// Text tables used by EA-style games: one or more sections, each = u16 big-endian string start offsets (first 0), either
+	// ending with a boundary equal to the text length or (last section) with the final string running to the end, followed by the
+	// strings packed back to back. Every string is offered to the dump and replaced when translated; sections are rebuilt.
+	struct TSec { size_t p, m, bs, L; bool eof; };
+	static bool tableParse(const std::vector<u1>& d, size_t p, std::vector<TSec>& secs, int& budget) {
+		size_t n = d.size();
+		auto v = [&](size_t i) -> size_t { return ((size_t)d[i] << 8) | d[i + 1]; };
+		if (p >= n) return true;
+		if (p + 4 > n || v(p) != 0) return false;
+		size_t prev = 0;
+		for (size_t m = 2; p + 2 * m <= n && m <= 6000; m++) {
+			size_t b = v(p + 2 * (m - 1));
+			if (b < prev) break;
+			prev = b;
+			size_t end = p + 2 * m + b;
+			if (end <= n && (end == n || (end + 4 <= n && v(end) == 0))) {
+				if (--budget < 0) return false;
+				secs.push_back({p, m, p + 2 * m, b, false});
+				if (tableParse(d, end, secs, budget)) return true;
+				secs.pop_back();
+			}
+		}
+		prev = 0;
+		for (size_t k = 2; k < (n - p) / 2 && k <= 6000; k++) {
+			size_t b = v(p + 2 * (k - 1));
+			if (b < prev) break;
+			prev = b;
+			size_t st = p + 2 * k;
+			if (st + 8 > n) break;
+			bool pr = true; for (size_t j = 0; j < 8; j++) if (d[st + j] < 32 || d[st + j] > 126) { pr = false; break; }
+			if (pr && prev <= n - st) { secs.push_back({p, k, st, n - st, true}); return true; }
+		}
+		return false;
+	}
+
+	bool processTable(std::vector<u1>& d) {
+		if (!apply && !capture) return false;
+		size_t len = d.size();
+		if (len < 40 || len > 800000 || d[0] != 0 || d[1] != 0) return false;
+		std::vector<TSec> secs; int budget = 4000;
+		if (!tableParse(d, 0, secs, budget) || secs.empty()) return false;
+		auto v = [&](size_t i) -> size_t { return ((size_t)d[i] << 8) | d[i + 1]; };
+		bool hi = false, utf8ok = true;
+		for (auto& sc : secs) for (size_t i = sc.bs; i < sc.bs + sc.L; i++) if (d[i] >= 0x80) hi = true;
+		if (hi) {
+			for (auto& sc : secs) for (size_t i = sc.bs; i < sc.bs + sc.L && utf8ok;) { u1 c = d[i]; int m = c < 0x80 ? 0 : (c >> 5) == 6 ? 1 : (c >> 4) == 14 ? 2 : (c >> 3) == 30 ? 3 : -1; if (m < 0 || i + (size_t)m >= sc.bs + sc.L) { utf8ok = false; break; } for (int j = 1; j <= m; j++) if ((d[i + j] & 0xC0) != 0x80) { utf8ok = false; break; } i += (size_t)m + 1; }
+		}
+		bool asUtf8 = hi && utf8ok;
+		auto dec = [&](size_t a, size_t b) { std::u16string o; for (size_t i = a; i < b;) { unsigned c = d[i]; if (!asUtf8 || c < 0x80) { o += (char16_t)c; i++; } else { int m = (c >> 5) == 6 ? 1 : (c >> 4) == 14 ? 2 : 3; unsigned cp = c & (m == 1 ? 0x1F : m == 2 ? 0x0F : 7); for (int j = 1; j <= m; j++) cp = (cp << 6) | (d[i + j] & 0x3F); i += m + 1; if (cp >= 0x10000) { cp -= 0x10000; o += (char16_t)(0xD800 + (cp >> 10)); o += (char16_t)(0xDC00 + (cp & 0x3FF)); } else o += (char16_t)cp; } } return o; };
+		auto enc = [&](const std::u16string& u) { std::vector<u1> o; for (size_t i = 0; i < u.size(); i++) { unsigned c = u[i]; if (c >= 0xD800 && c < 0xDC00 && i + 1 < u.size()) { c = 0x10000 + ((c - 0xD800) << 10) + (u[++i] - 0xDC00); } if (!asUtf8) o.push_back(c < 256 ? (u1)c : (u1)'?'); else if (c < 0x80) o.push_back((u1)c); else if (c < 0x800) { o.push_back((u1)(0xC0 | (c >> 6))); o.push_back((u1)(0x80 | (c & 0x3F))); } else if (c < 0x10000) { o.push_back((u1)(0xE0 | (c >> 12))); o.push_back((u1)(0x80 | ((c >> 6) & 0x3F))); o.push_back((u1)(0x80 | (c & 0x3F))); } else { o.push_back((u1)(0xF0 | (c >> 18))); o.push_back((u1)(0x80 | ((c >> 12) & 0x3F))); o.push_back((u1)(0x80 | ((c >> 6) & 0x3F))); o.push_back((u1)(0x80 | (c & 0x3F))); } } return o; };
+		std::vector<u1> nd; bool changed = false;
+		for (auto& sc : secs) {
+			size_t nStr = sc.eof ? sc.m : sc.m - 1;
+			std::vector<std::vector<u1>> out(nStr); bool ch = false; size_t total = 0;
+			for (size_t i = 0; i < nStr; i++) {
+				size_t a = v(sc.p + 2 * i), b = (i + 1 < nStr || !sc.eof) ? v(sc.p + 2 * (i + 1)) : sc.L;
+				if (!sc.eof && i + 1 == nStr) b = sc.L;
+				std::u16string k = dec(sc.bs + a, sc.bs + b), rep;
+				bool hit = process(k.data(), k.size(), true, rep);
+				if (hit) {
+					std::vector<u1> e = enc(rep);
+					if (keepSize) { if (e.size() > b - a) hit = false; else e.resize(b - a, ' '); }
+					if (hit) { out[i] = e; ch = true; }
+				}
+				if (!hit) out[i].assign(d.begin() + sc.bs + a, d.begin() + sc.bs + b);
+				total += out[i].size();
+			}
+			if (!ch || total > 65535) { nd.insert(nd.end(), d.begin() + sc.p, d.begin() + sc.bs + sc.L); continue; }
+			changed = true;
+			size_t cnt = sc.eof ? nStr : nStr + 1, off = 0;
+			size_t base = nd.size();
+			nd.resize(base + 2 * cnt);
+			for (size_t i = 0; i < nStr; i++) { nd[base + 2 * i] = (u1)(off >> 8); nd[base + 2 * i + 1] = (u1)off; nd.insert(nd.end(), out[i].begin(), out[i].end()); off += out[i].size(); }
+			if (!sc.eof) { nd[base + 2 * nStr] = (u1)(off >> 8); nd[base + 2 * nStr + 1] = (u1)off; }
+		}
+		if (!changed) return false;
+		d.swap(nd);
+		return true;
 	}
 };
 
@@ -317,6 +399,8 @@ struct VM {
 	// strings
 	Ref newString(const std::string& utf8);
 	Ref newStringUtf16(const u2* chars, int n);
+	// Live text update: every String whose text equals pairs[i].first gets pairs[i].second; counts[i] = how many were changed.
+	void replaceStrings(const std::vector<std::pair<std::u16string, std::u16string>>& pairs, std::vector<int>& counts);
 	Ref intern(const std::string& utf8);
 	std::string stringToUtf8(Ref s);
 	Ref mirrorOf(Class* c);

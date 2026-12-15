@@ -119,7 +119,19 @@ void registerCoreNatives(VM& vm) {
 	NAT("java/lang/Class.resource(Ljava/lang/String;)[B", {
 		std::vector<u1> d; std::string p = vm.stringToUtf8(a[0]);
 		if (!vm.host.loadResource || !vm.host.loadResource(p, d)) { a[0] = 0; return; }
-		if (vm.text.capture || vm.text.apply) { vm.text.processTable(d); if (!vm.text.tableHit) vm.text.processRuns(d); }
+		if (vm.text.capture || vm.text.apply) {
+			if (vm.text.apply && !vm.text.layoutBuilt) {   // dry run over the other tables to learn the new section sizes
+				vm.text.layoutBuilt = true;
+				if (vm.host.listResources) for (auto& nm : vm.host.listResources()) {
+					if (nm.find('.') != std::string::npos || nm.find('/') != std::string::npos) continue;
+					std::vector<u1> c;
+					if (vm.host.loadResource("/" + nm, c) && c.size() >= 40 && c.size() <= 800000) vm.text.processTable(c, true);
+				}
+			}
+			vm.text.processTable(d);
+			if (getenv("TEXT_DEBUG")) fprintf(stderr, "res %s size=%zu table=%d layout=%zu\n", p.c_str(), d.size(), (int)vm.text.tableHit, vm.text.layout.size());
+			if (!vm.text.tableHit) { vm.text.processIndex(d); vm.text.processRuns(d); }
+		}
 		Ref r = vm.allocArray(vm.arrayClassFor(nullptr, AT_BYTE), (i4)d.size());
 		if (!r) { vm.throwNew(t, "java/lang/OutOfMemoryError"); return; }
 		memcpy(vm.arrData(r), d.data(), d.size()); a[0] = r; })

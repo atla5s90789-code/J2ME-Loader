@@ -48,6 +48,20 @@ public final class JarPatcher {
 		for (String l : overlay.split("\n")) if (l.indexOf('\t') > 0) r.overlayPairs++;
 		try (ZipFile zf = new ZipFile(in); ZipOutputStream zo = new ZipOutputStream(out)) {
 			boolean sawOverlay = false;
+			// pass 1: rebuild the text tables first; the new section sizes are needed to fix small index files (hdr)
+			Map<String, byte[]> tables = new HashMap<>();
+			List<int[]> layout = new ArrayList<>();
+			if (!p.isEmpty()) {
+				for (Enumeration<? extends ZipEntry> en = zf.entries(); en.hasMoreElements(); ) {
+					ZipEntry e = en.nextElement();
+					String nm = e.getName();
+					if (e.isDirectory() || nm.indexOf('.') >= 0 || nm.indexOf('/') >= 0 || e.getSize() < 40 || e.getSize() > 800000) continue;
+					byte[] data;
+					try (InputStream is = zf.getInputStream(e)) { data = readAll(is); }
+					byte[] nd = patchTable(data, p, keepSize, layout);
+					if (nd != null) tables.put(nm, nd);
+				}
+			}
 			for (Enumeration<? extends ZipEntry> en = zf.entries(); en.hasMoreElements(); ) {
 				ZipEntry e = en.nextElement();
 				String name = e.getName();
@@ -74,9 +88,14 @@ public final class JarPatcher {
 						byte[] nd = patchText(data, p, longFirst);
 						if (nd != null) { data = nd; r.resourcesPatched++; }
 					} else if (!isMedia(lower)) {
-						byte[] nd = patchTable(data, p, keepSize);
+						byte[] nd = tables.containsKey(name) ? tables.get(name) : patchTable(data, p, keepSize, new ArrayList<>());
 						if (nd != null) { data = nd; r.tablesPatched++; }
-						else if (!isTable(data)) { nd = patchRuns(data, p); if (nd != null) { data = nd; r.runFiles++; } }
+						else if (!isTable(data)) {
+							nd = patchIndex(data, layout);
+							if (nd != null) { data = nd; r.runFiles++; }
+							nd = patchRuns(data, p);
+							if (nd != null) { data = nd; r.runFiles++; }
+						}
 					}
 				}
 				zo.putNextEntry(ne);
@@ -95,6 +114,26 @@ public final class JarPatcher {
 	private static boolean isText(String lower) {
 		for (String x : TEXT_EXT) if (lower.endsWith(x)) return true;
 		return false;
+	}
+
+	/** The byte length of every text section is kept in a small index file (hdr) by EA-style games: follow the rebuilt tables. */
+	static byte[] patchIndex(byte[] d, List<int[]> layout) {
+		if (layout.isEmpty() || d.length < 8 || d.length > 4096) return null;
+		byte[] o = d.clone();
+		boolean changed = false;
+		for (int[] pr : layout) {
+			if (pr[0] < 300 || pr[0] == pr[1] || pr[1] > 65535) continue;
+			boolean dup = false;
+			for (int[] q : layout) if (q[0] == pr[0] && q[1] != pr[1]) dup = true;
+			if (dup) continue;
+			int at = -1, hits = 0;
+			for (int i = 0; i + 1 < d.length; i++) if ((((d[i] & 0xFF) << 8) | (d[i + 1] & 0xFF)) == pr[0]) { at = i; hits++; }
+			if (hits != 1) continue;
+			o[at] = (byte) (pr[1] >> 8);
+			o[at + 1] = (byte) pr[1];
+			changed = true;
+		}
+		return changed ? o : null;
 	}
 
 	private static boolean isTable(byte[] d) {
@@ -190,7 +229,7 @@ public final class JarPatcher {
 	 * Text tables of EA-style games: sections of u16 big-endian string start offsets followed by the strings packed back to
 	 * back. Returns the file rebuilt with the translations, or null when this is not such a table / nothing matches.
 	 */
-	static byte[] patchTable(byte[] d, Map<String, String> p, boolean keepSize) {
+	static byte[] patchTable(byte[] d, Map<String, String> p, boolean keepSize, List<int[]> layout) {
 		int len = d.length;
 		if (len < 40 || len > 800000 || d[0] != 0 || d[1] != 0) return null;
 		List<Sec> secs = new ArrayList<>();
@@ -224,6 +263,7 @@ public final class JarPatcher {
 			}
 			if (!ch || total > 65535) { nd.write(d, sc.p, sc.bs + sc.L - sc.p); continue; }
 			changed = true;
+			layout.add(new int[]{sc.L, total});
 			int off = 0;
 			for (int i = 0; i < nStr; i++) { nd.write(off >> 8); nd.write(off); off += out[i].length; }
 			if (!sc.eof) { nd.write(off >> 8); nd.write(off); }

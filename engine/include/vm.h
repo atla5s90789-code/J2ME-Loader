@@ -176,6 +176,7 @@ struct HostCallbacks {
 	std::function<void(int level, const std::string&)> log;
 	std::function<bool(const std::string& name, std::vector<u1>& out, bool& isLib)> loadClassBytes;
 	std::function<bool(const std::string& path, std::vector<u1>& out)> loadResource;
+	std::function<std::vector<std::string>()> listResources;   // names of all app resources (for the text index fix-up)
 	std::function<std::string(const std::string& key, bool& found)> getProperty;
 	std::function<bool(const std::string& enc, const u1* d, int n, std::vector<u2>& out)> decode;
 	std::function<bool(const std::string& enc, const u2* c, int n, std::vector<u1>& out)> encode;
@@ -193,7 +194,7 @@ struct TextHook {
 	std::unordered_map<std::u16string, int> skeletons;   // digit-normalised text -> how many variants were captured
 	std::vector<std::u16string> log;
 	size_t taken = 0;
-	bool capture = false, apply = false, keepSize = false;   // keepSize: table strings keep their byte length (pad/skip)
+	bool capture = false, apply = false, keepSize = false, noRuns = false;   // keepSize: table strings keep their byte length (pad/skip)
 
 	// cheap shape test: does this look like text meant for a person (not a resource name, class name, number...)?
 	static bool looksLikeText(const char16_t* s, size_t n) {
@@ -289,6 +290,7 @@ struct TextHook {
 	// Offers every text run of a resource to the dump and overwrites translated ones in place (only when the translation fits).
 	bool processRuns(std::vector<u1>& d) {
 		if (!apply && !capture) return false;
+		if (noRuns) return false;
 		if (d.size() < 16 || d.size() > 700000) return false;
 		if (d[0] == 0x89 || (d[0] == 0xFF && d[1] == 0xD8) || (d[0] == 'G' && d[1] == 'I') || (d[0] == 'R' && d[1] == 'I') || (d[0] == 'M' && d[1] == 'T') || (d[0] == 'P' && d[1] == 'K')) return false;
 		bool changed = false;
@@ -305,8 +307,9 @@ struct TextHook {
 		}
 		return changed;
 	}
-	bool tableHit = false;
-	bool processTable(std::vector<u1>& d) {
+	bool tableHit = false, layoutBuilt = false;
+	std::vector<std::pair<unsigned, unsigned>> layout;   // text section sizes (old, new) after translation
+	bool processTable(std::vector<u1>& d, bool dry = false) {
 		tableHit = false;
 		if (!apply && !capture) return false;
 		size_t len = d.size();
@@ -331,7 +334,7 @@ struct TextHook {
 				size_t a = v(sc.p + 2 * i), b = (i + 1 < nStr || !sc.eof) ? v(sc.p + 2 * (i + 1)) : sc.L;
 				if (!sc.eof && i + 1 == nStr) b = sc.L;
 				std::u16string k = dec(sc.bs + a, sc.bs + b), rep;
-				bool hit = process(k.data(), k.size(), true, rep);
+				bool hit = process(k.data(), k.size(), !dry, rep);
 				if (hit) {
 					std::vector<u1> e = enc(rep);
 					if (keepSize) { if (e.size() > b - a) hit = false; else e.resize(b - a, ' '); }
@@ -342,6 +345,7 @@ struct TextHook {
 			}
 			if (!ch || total > 65535) { nd.insert(nd.end(), d.begin() + sc.p, d.begin() + sc.bs + sc.L); continue; }
 			changed = true;
+			if (dry) layout.push_back({(unsigned)sc.L, (unsigned)total});
 			size_t cnt = sc.eof ? nStr : nStr + 1, off = 0;
 			size_t base = nd.size();
 			nd.resize(base + 2 * cnt);
@@ -349,8 +353,25 @@ struct TextHook {
 			if (!sc.eof) { nd[base + 2 * nStr] = (u1)(off >> 8); nd[base + 2 * nStr + 1] = (u1)off; }
 		}
 		if (!changed) return false;
-		d.swap(nd);
+		if (!dry) d.swap(nd);
 		return true;
+	}
+
+	// EA-style games keep the byte length of every text section in a small index file (hdr). After a table was rebuilt,
+	// that length must follow, otherwise the game reads past the data.
+	bool processIndex(std::vector<u1>& d) {
+		if (layout.empty() || d.size() < 8 || d.size() > 4096) return false;
+		bool changed = false;
+		for (auto& pr : layout) {
+			if (pr.first < 300 || pr.first == pr.second || pr.second > 65535) continue;
+			int dup = 0; for (auto& q : layout) if (q.first == pr.first && q.second != pr.second) dup++;
+			if (dup) continue;
+			size_t at = 0; int hits = 0;
+			for (size_t i = 0; i + 1 < d.size(); i++) if ((((unsigned)d[i] << 8) | d[i + 1]) == pr.first) { at = i; hits++; }
+			if (hits != 1) continue;
+			d[at] = (u1)(pr.second >> 8); d[at + 1] = (u1)pr.second; changed = true;
+		}
+		return changed;
 	}
 };
 

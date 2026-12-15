@@ -1,3 +1,4 @@
+#include <dirent.h>
 // Headless test runner: runs <MainClass>.main() with lib classes + extra class dirs.
 #include "vm.h"
 #include "extras.h"
@@ -40,6 +41,7 @@ int main(int argc, char** argv) {
 		for (auto& d : dirs) if (readFile(d + p, out)) return true;
 		return false;
 	};
+	vm->host.listResources = [&]() { std::vector<std::string> r; for (auto& d : dirs) { DIR* dp = opendir(d.c_str()); if (!dp) continue; while (dirent* en = readdir(dp)) if (en->d_type == DT_REG) r.push_back(en->d_name); closedir(dp); } return r; };
 	vm->host.getProperty = [&](const std::string& k, bool& f) -> std::string {
 		f = true;
 		if (k == "engine.render3d") { const char* r = getenv("RENDER3D"); return r ? r : "1"; }
@@ -88,6 +90,8 @@ int main(int argc, char** argv) {
 	// run <clinit> of main class first by pushing it before main
 	if (vm->classInit[mc->id] == 0) vm->initClass(*t, mc);
 	if (getenv("TEXT_DUMP")) vm->text.capture = true;
+	if (getenv("TEXT_KEEP")) vm->text.keepSize = true;
+	if (getenv("TEXT_NORUNS")) vm->text.noRuns = true;
 	if (const char* tm = getenv("TEXT_MAP")) {   // lines "orig<TAB>translation" (UTF-8, plain)
 		FILE* f = fopen(tm, "rb"); char buf[4096];
 		auto u16 = [](const std::string& x) { std::u16string o; for (size_t i = 0; i < x.size();) { unsigned c = (u1)x[i]; if (c < 0x80) { o += (char16_t)c; i++; } else if ((c >> 5) == 6) { o += (char16_t)(((c & 0x1F) << 6) | ((u1)x[i + 1] & 0x3F)); i += 2; } else { o += (char16_t)(((c & 0xF) << 12) | (((u1)x[i + 1] & 0x3F) << 6) | ((u1)x[i + 2] & 0x3F)); i += 3; } } return o; };

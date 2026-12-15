@@ -212,6 +212,7 @@ FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmid
 		std::string f = p.size() && p[0] == '/' ? p.substr(1) : p;
 		return e->app.read(f, out);
 	};
+	vm.host.listResources = [e]() { return e->app.names(); };
 	vm.host.getProperty = [e](const std::string& k, bool& f) -> std::string {
 		f = true;
 		if (k == "engine.render3d") return std::to_string(g_render3d.load());

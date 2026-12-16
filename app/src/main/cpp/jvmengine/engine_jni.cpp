@@ -453,10 +453,13 @@ FN(jbooleanArray, nTextLive)(JNIEnv* env, jclass, jlong h, jobjectArray keys, jo
 	for (jsize i = 0; i < n; i++) { ks.push_back(get(keys, i)); pairs.emplace_back(get(froms, i), get(tos, i)); }
 	std::vector<int> counts;
 	e->vm.replaceStrings(pairs, counts);
+	std::unordered_map<std::u16string, std::u16string> want; std::unordered_set<std::u16string> tableOk;
+	for (jsize i = 0; i < n; i++) want[ks[i]] = pairs[i].second;
+	e->vm.liveTables(want, tableOk);
 	std::vector<jboolean> ok(n);
 	{
 		std::lock_guard<std::mutex> lk(e->vm.text.mu);
-		for (jsize i = 0; i < n; i++) ok[i] = counts[i] > 0 || e->vm.text.drawn.count(ks[i]) ? JNI_TRUE : JNI_FALSE;
+		for (jsize i = 0; i < n; i++) ok[i] = counts[i] > 0 || tableOk.count(ks[i]) || e->vm.text.drawn.count(ks[i]) ? JNI_TRUE : JNI_FALSE;
 	}
 	env->SetBooleanArrayRegion(r, 0, n, ok.data());
 	return r;

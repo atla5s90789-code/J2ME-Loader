@@ -307,6 +307,9 @@ struct TextHook {
 		}
 		return changed;
 	}
+	// where each string of a served text table lives, so that edits can be written into the game's copy of the table
+	struct LiveTable { std::vector<u1> blob; std::vector<std::pair<size_t, size_t>> slots; std::vector<std::u16string> keys, cur; bool utf8 = false; };
+	std::vector<LiveTable> tables;
 	bool tableHit = false, layoutBuilt = false;
 	std::vector<std::pair<unsigned, unsigned>> layout;   // text section sizes (old, new) after translation
 	bool processTable(std::vector<u1>& d, bool dry = false) {
@@ -324,7 +327,8 @@ struct TextHook {
 			for (auto& sc : secs) for (size_t i = sc.bs; i < sc.bs + sc.L && utf8ok;) { u1 c = d[i]; int m = c < 0x80 ? 0 : (c >> 5) == 6 ? 1 : (c >> 4) == 14 ? 2 : (c >> 3) == 30 ? 3 : -1; if (m < 0 || i + (size_t)m >= sc.bs + sc.L) { utf8ok = false; break; } for (int j = 1; j <= m; j++) if ((d[i + j] & 0xC0) != 0x80) { utf8ok = false; break; } i += (size_t)m + 1; }
 		}
 		bool asUtf8 = hi && utf8ok;
-		auto dec = [&](size_t a, size_t b) { std::u16string o; for (size_t i = a; i < b;) { unsigned c = d[i]; if (!asUtf8 || c < 0x80) { o += (char16_t)c; i++; } else { int m = (c >> 5) == 6 ? 1 : (c >> 4) == 14 ? 2 : 3; unsigned cp = c & (m == 1 ? 0x1F : m == 2 ? 0x0F : 7); for (int j = 1; j <= m; j++) cp = (cp << 6) | (d[i + j] & 0x3F); i += m + 1; if (cp >= 0x10000) { cp -= 0x10000; o += (char16_t)(0xD800 + (cp >> 10)); o += (char16_t)(0xDC00 + (cp & 0x3FF)); } else o += (char16_t)cp; } } return o; };
+		auto decBuf = [&](const u1* d, size_t a, size_t b) { std::u16string o; for (size_t i = a; i < b;) { unsigned c = d[i]; if (!asUtf8 || c < 0x80) { o += (char16_t)c; i++; } else { int m = (c >> 5) == 6 ? 1 : (c >> 4) == 14 ? 2 : 3; unsigned cp = c & (m == 1 ? 0x1F : m == 2 ? 0x0F : 7); for (int j = 1; j <= m; j++) cp = (cp << 6) | (d[i + j] & 0x3F); i += m + 1; if (cp >= 0x10000) { cp -= 0x10000; o += (char16_t)(0xD800 + (cp >> 10)); o += (char16_t)(0xDC00 + (cp & 0x3FF)); } else o += (char16_t)cp; } } return o; };
+		auto dec = [&](size_t a, size_t b) { return decBuf(d.data(), a, b); };
 		auto enc = [&](const std::u16string& u) { std::vector<u1> o; for (size_t i = 0; i < u.size(); i++) { unsigned c = u[i]; if (c >= 0xD800 && c < 0xDC00 && i + 1 < u.size()) { c = 0x10000 + ((c - 0xD800) << 10) + (u[++i] - 0xDC00); } if (!asUtf8) o.push_back(c < 256 ? (u1)c : (u1)'?'); else if (c < 0x80) o.push_back((u1)c); else if (c < 0x800) { o.push_back((u1)(0xC0 | (c >> 6))); o.push_back((u1)(0x80 | (c & 0x3F))); } else if (c < 0x10000) { o.push_back((u1)(0xE0 | (c >> 12))); o.push_back((u1)(0x80 | ((c >> 6) & 0x3F))); o.push_back((u1)(0x80 | (c & 0x3F))); } else { o.push_back((u1)(0xF0 | (c >> 18))); o.push_back((u1)(0x80 | ((c >> 12) & 0x3F))); o.push_back((u1)(0x80 | ((c >> 6) & 0x3F))); o.push_back((u1)(0x80 | (c & 0x3F))); } } return o; };
 		std::vector<u1> nd; bool changed = false;
 		for (auto& sc : secs) {
@@ -343,14 +347,28 @@ struct TextHook {
 				if (!hit) out[i].assign(d.begin() + sc.bs + a, d.begin() + sc.bs + b);
 				total += out[i].size();
 			}
-			if (!ch || total > 65535) { nd.insert(nd.end(), d.begin() + sc.p, d.begin() + sc.bs + sc.L); continue; }
+			LiveTable lt; lt.utf8 = asUtf8;
+			if (!dry) {
+				lt.keys.resize(nStr); lt.cur.resize(nStr);
+				for (size_t i = 0; i < nStr; i++) { size_t a = v(sc.p + 2 * i), b = (i + 1 < nStr || !sc.eof) ? v(sc.p + 2 * (i + 1)) : sc.L; lt.keys[i] = dec(sc.bs + a, sc.bs + b); lt.cur[i] = lt.keys[i]; }
+			}
+			if (!ch || total > 65535) {
+				if (!dry && sc.L >= 24) { lt.blob.assign(d.begin() + sc.bs, d.begin() + sc.bs + sc.L); for (size_t i = 0; i < nStr; i++) { size_t a = v(sc.p + 2 * i), b = (i + 1 < nStr || !sc.eof) ? v(sc.p + 2 * (i + 1)) : sc.L; lt.slots.push_back({a, b}); } tables.push_back(lt); }
+				nd.insert(nd.end(), d.begin() + sc.p, d.begin() + sc.bs + sc.L); continue;
+			}
 			changed = true;
 			if (dry) layout.push_back({(unsigned)sc.L, (unsigned)total});
 			size_t cnt = sc.eof ? nStr : nStr + 1, off = 0;
 			size_t base = nd.size();
 			nd.resize(base + 2 * cnt);
-			for (size_t i = 0; i < nStr; i++) { nd[base + 2 * i] = (u1)(off >> 8); nd[base + 2 * i + 1] = (u1)off; nd.insert(nd.end(), out[i].begin(), out[i].end()); off += out[i].size(); }
+			size_t blobBase = nd.size();
+			for (size_t i = 0; i < nStr; i++) { nd[base + 2 * i] = (u1)(off >> 8); nd[base + 2 * i + 1] = (u1)off; nd.insert(nd.end(), out[i].begin(), out[i].end()); if (!dry && sc.L >= 24) lt.slots.push_back({off, off + out[i].size()}); off += out[i].size(); }
 			if (!sc.eof) { nd[base + 2 * nStr] = (u1)(off >> 8); nd[base + 2 * nStr + 1] = (u1)off; }
+			if (!dry && sc.L >= 24) {
+				lt.blob.assign(nd.begin() + blobBase, nd.end());
+				for (size_t i = 0; i < nStr; i++) { size_t a = lt.slots[i].first, b = lt.slots[i].second; std::u16string t = decBuf(lt.blob.data(), a, b); if (t != lt.keys[i]) lt.cur[i] = t; }
+				tables.push_back(lt);
+			}
 		}
 		if (!changed) return false;
 		if (!dry) d.swap(nd);
@@ -458,6 +476,8 @@ struct VM {
 	Ref newString(const std::string& utf8);
 	Ref newStringUtf16(const u2* chars, int n);
 	// Live text update: every String whose text equals pairs[i].first gets pairs[i].second; counts[i] = how many were changed.
+	// Writes changed strings of already served text tables into the game's copy of the table (when they fit their slot).
+	void liveTables(const std::unordered_map<std::u16string, std::u16string>& want, std::unordered_set<std::u16string>& ok);
 	void replaceStrings(const std::vector<std::pair<std::u16string, std::u16string>>& pairs, std::vector<int>& counts);
 	Ref intern(const std::string& utf8);
 	std::string stringToUtf8(Ref s);

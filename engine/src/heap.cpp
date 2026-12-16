@@ -204,6 +204,29 @@ void VM::replaceStrings(const std::vector<std::pair<std::u16string, std::u16stri
 				});
 			}
 		}
+		if (h->kind == AT_CHAR && isObj(p)) {   // text inside char arrays (not whole arrays: those are the strings' own)
+			int len = arrLen(p);
+			if (len >= 4 && len <= 100000) {
+				char16_t* d = (char16_t*)arrData(p);
+				int i = 0;
+				while (i < len) {
+					if (d[i] < 0x20 || d[i] == 0xFFFF) { i++; continue; }
+					int j = i; while (j < len && d[j] >= 0x20 && d[j] != 0xFFFF) j++;
+					if (j - i >= 3 && !(i == 0 && j == len)) {
+						auto it = idx.find(std::u16string(d + i, d + j));
+						if (it != idx.end()) {
+							const std::u16string& to = pairs[it->second].second;
+							if (to.size() <= (size_t)(j - i)) {
+								char16_t fill = (j < len && d[j] == 0) ? 0 : u' ';
+								for (int x = 0; x < j - i; x++) d[i + x] = x < (int)to.size() ? to[x] : fill;
+								counts[it->second]++;
+							}
+						}
+					}
+					i = j;
+				}
+			}
+		}
 		if (h->kind == 0 && h->cls == cString->id && isObj(p)) {
 			Ref arr = *fieldPtr(p, strValueSlot);
 			int n = (int)*fieldPtr(p, strCountSlot);
@@ -220,6 +243,56 @@ void VM::replaceStrings(const std::vector<std::pair<std::u16string, std::u16stri
 		p += sz;
 	}
 	for (size_t i = 0; i < arrs.size(); i++) if (arrs[i]) pins.pop_back();
+}
+
+void VM::liveTables(const std::unordered_map<std::u16string, std::u16string>& want, std::unordered_set<std::u16string>& ok) {
+	std::lock_guard<std::mutex> lk(text.mu);
+	for (auto& lt : text.tables) {
+		struct Patch { size_t a, b; std::vector<u1> bytes; size_t idx; };
+		std::vector<Patch> patches;
+		for (size_t i = 0; i < lt.keys.size(); i++) {
+			auto it = want.find(lt.keys[i]);
+			if (it == want.end() || it->second == lt.cur[i]) continue;
+			std::vector<u1> e;
+			for (size_t j = 0; j < it->second.size(); j++) {
+				unsigned c = it->second[j];
+				if (c >= 0xD800 && c < 0xDC00 && j + 1 < it->second.size()) c = 0x10000 + ((c - 0xD800) << 10) + (it->second[++j] - 0xDC00);
+				if (!lt.utf8) e.push_back(c < 256 ? (u1)c : (u1)'?');
+				else if (c < 0x80) e.push_back((u1)c);
+				else if (c < 0x800) { e.push_back((u1)(0xC0 | (c >> 6))); e.push_back((u1)(0x80 | (c & 0x3F))); }
+				else if (c < 0x10000) { e.push_back((u1)(0xE0 | (c >> 12))); e.push_back((u1)(0x80 | ((c >> 6) & 0x3F))); e.push_back((u1)(0x80 | (c & 0x3F))); }
+				else { e.push_back((u1)(0xF0 | (c >> 18))); e.push_back((u1)(0x80 | ((c >> 12) & 0x3F))); e.push_back((u1)(0x80 | ((c >> 6) & 0x3F))); e.push_back((u1)(0x80 | (c & 0x3F))); }
+			}
+			size_t a = lt.slots[i].first, b = lt.slots[i].second;
+			if (e.size() > b - a) continue;   // does not fit: needs a reload
+			e.resize(b - a, ' ');
+			patches.push_back({a, b, e, i});
+		}
+		if (patches.empty() || lt.blob.size() < 24) continue;
+		int found = 0;
+		for (u4 p = heapStart; p < heapTop;) {
+			ObjHdr* h = hdr(p); u4 sz = h->size; if (sz < 16) break;
+			if (h->kind == AT_BYTE && isObj(p)) {
+				int len = arrLen(p);
+				if ((size_t)len >= lt.blob.size()) {
+					u1* d = arrData(p);
+					for (size_t at = 0; at + lt.blob.size() <= (size_t)len; at++) {
+						if (d[at] != lt.blob[0] || memcmp(d + at, lt.blob.data(), lt.blob.size()) != 0) continue;
+						for (auto& pt : patches) memcpy(d + at + pt.a, pt.bytes.data(), pt.bytes.size());
+						found++;
+						break;
+					}
+				}
+			}
+			p += sz;
+		}
+		if (!found) continue;
+		for (auto& pt : patches) {
+			memcpy(&lt.blob[pt.a], pt.bytes.data(), pt.bytes.size());
+			lt.cur[pt.idx] = want.find(lt.keys[pt.idx])->second;
+			ok.insert(lt.keys[pt.idx]);
+		}
+	}
 }
 
 static std::vector<u2> utf8Chars(const std::string& u) {

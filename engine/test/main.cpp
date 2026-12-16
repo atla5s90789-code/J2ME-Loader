@@ -116,7 +116,7 @@ int main(int argc, char** argv) {
 			feedKeys();
 			if (getenv("LIVE_AT") && !liveDone && (int)vm->now >= atoi(getenv("LIVE_AT"))) {   // LIVE_FROM / LIVE_TO: change strings already in memory
 				liveDone = true; std::string f = getenv("LIVE_FROM"), t2 = getenv("LIVE_TO");
-				std::vector<std::pair<std::u16string, std::u16string>> pr{{std::u16string(f.begin(), f.end()), std::u16string(t2.begin(), t2.end())}}; std::vector<int> cn; vm->replaceStrings(pr, cn); fprintf(stderr, "live replaced %d strings\n", cn[0]);
+				std::vector<std::pair<std::u16string, std::u16string>> pr{{std::u16string(f.begin(), f.end()), std::u16string(t2.begin(), t2.end())}}; std::vector<int> cn; vm->replaceStrings(pr, cn); std::unordered_map<std::u16string, std::u16string> wn; wn[pr[0].first] = pr[0].second; std::unordered_set<std::u16string> tok; vm->liveTables(wn, tok); fprintf(stderr, "live replaced %d strings, tables %d\n", cn[0], (int)tok.size());
 			}
 			if ((int)vm->now >= maxMs) break;
 			vm->run(getenv("BUDGET") ? atoi(getenv("BUDGET")) : 200000);

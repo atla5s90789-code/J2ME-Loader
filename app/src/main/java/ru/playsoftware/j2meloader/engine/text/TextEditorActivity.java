@@ -41,6 +41,8 @@ public class TextEditorActivity extends Activity {
 	private EditText search;
 	private CheckBox onlyTodo;
 	private TextView status;
+	private final java.util.Set<String> selected = new java.util.LinkedHashSet<>();
+	private volatile boolean cancelTr;
 
 	public static void start(android.content.Context c, String appPath, String title) {
 		Intent i = new Intent(c, TextEditorActivity.class);
@@ -99,7 +101,8 @@ public class TextEditorActivity extends Activity {
 				View v = super.getView(pos, cv, parent);
 				String k = shown.get(pos), t = store.get(k);
 				TextView a = v.findViewById(android.R.id.text1), c = v.findViewById(android.R.id.text2);
-				a.setText(k);
+				a.setText((selected.contains(k) ? "☑ " : "") + k);
+				v.setBackgroundColor(selected.contains(k) ? Color.argb(40, 0x2E, 0x9E, 0x5B) : Color.TRANSPARENT);
 				a.setTextSize(14);
 				c.setTextSize(13);
 				boolean done = !t.isEmpty();
@@ -109,7 +112,8 @@ public class TextEditorActivity extends Activity {
 			}
 		};
 		list.setAdapter(adapter);
-		list.setOnItemClickListener((p, v, pos, id) -> edit(shown.get(pos)));
+		list.setOnItemClickListener((p, v, pos, id) -> { if (selected.isEmpty()) edit(shown.get(pos)); else toggle(shown.get(pos)); });
+		list.setOnItemLongClickListener((p, v, pos, id) -> { toggle(shown.get(pos)); return true; });
 		root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 		LinearLayout bar = new LinearLayout(this);
 		bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -118,6 +122,12 @@ public class TextEditorActivity extends Activity {
 		bar.addView(btn("Bangun JAR", v -> pickFile(REQ_JAR, "application/java-archive", jarName(title))), lp());
 		bar.addView(btn("Hapus", v -> confirmClear()), lp());
 		root.addView(bar);
+		LinearLayout bar2 = new LinearLayout(this);
+		bar2.setOrientation(LinearLayout.HORIZONTAL);
+		bar2.addView(btn("Pilih semua", v -> { boolean all = selected.containsAll(shown); if (all) selected.removeAll(shown); else selected.addAll(shown); refresh(); }), lp());
+		bar2.addView(btn("Batal pilih", v -> { selected.clear(); refresh(); }), lp());
+		bar2.addView(btn("Terjemah otomatis", v -> autoDialog()), lp());
+		root.addView(bar2);
 		setContentView(root);
 		refresh();
 	}
@@ -146,8 +156,119 @@ public class TextEditorActivity extends Activity {
 			shown.add(k);
 		}
 		adapter.notifyDataSetChanged();
-		status.setText(store.size() + " teks ditemukan, " + store.translated() + " sudah diterjemahkan. Teks baru muncul saat game dimainkan "
-				+ "(termasuk teks tersembunyi/terkompresi dan game berfont bitmap). Teks yang berupa gambar utuh belum didukung. Daftar bisa berisi entri teknis; gunakan pencarian.");
+		status.setText((selected.isEmpty() ? "" : selected.size() + " dipilih. ") + store.size() + " teks ditemukan, " + store.translated() + " sudah diterjemahkan. Teks baru muncul saat game dimainkan "
+				+ "(termasuk teks tersembunyi/terkompresi dan game berfont bitmap). Teks yang berupa gambar utuh belum didukung. Tekan lama untuk memilih beberapa teks. Daftar bisa berisi entri teknis; gunakan pencarian.");
+	}
+
+	private void toggle(String k) {
+		if (!selected.remove(k)) selected.add(k);
+		refresh();
+	}
+
+	private void autoDialog() {
+		final Translator.Config cfg = Translator.load(this);
+		LinearLayout l = new LinearLayout(this);
+		l.setOrientation(LinearLayout.VERTICAL);
+		l.setPadding(40, 16, 40, 0);
+		android.widget.Spinner sp = new android.widget.Spinner(this);
+		sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Translator.NAMES));
+		sp.setSelection(cfg.provider);
+		l.addView(sp);
+		EditText src = field(l, "Bahasa asal (kode, mis. en, ja, zh, auto)", cfg.src);
+		EditText tgt = field(l, "Bahasa tujuan (kode, mis. id)", cfg.tgt);
+		EditText base = field(l, "Alamat server (boleh diubah)", cfg.base);
+		EditText key = field(l, "Kunci API", cfg.key);
+		EditText model = field(l, "Nama model Gemini (isi sesuai akunmu)", cfg.model);
+		EditText email = field(l, "Email (opsional, menaikkan batas harian MyMemory)", cfg.email);
+		EditText hint = field(l, "Petunjuk tambahan untuk AI (opsional, mis. gaya bahasa)", cfg.hint);
+		CheckBox upper = new CheckBox(this); upper.setText("Pertahankan HURUF BESAR bila asli huruf besar"); upper.setChecked(cfg.keepUpper); l.addView(upper);
+		CheckBox over = new CheckBox(this); over.setText("Timpa terjemahan yang sudah ada"); over.setChecked(cfg.overwrite); l.addView(over);
+		android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
+		String[] scopes = {"Yang dipilih (" + selected.size() + ")", "Hasil pencarian/filter sekarang (" + shown.size() + ")", "Semua teks (" + store.size() + ")"};
+		for (int i = 0; i < 3; i++) { android.widget.RadioButton rb = new android.widget.RadioButton(this); rb.setText(scopes[i]); rb.setId(100 + i); rg.addView(rb); }
+		rg.check(selected.isEmpty() ? 101 : 100);
+		l.addView(rg);
+		TextView note = new TextView(this);
+		note.setTextSize(11);
+		note.setText("Teks dikirim ke layanan yang kamu pilih lewat internet. Kunci hanya disimpan di perangkat ini. Google Translate tanpa kunci memakai jalur tidak resmi dan bisa dibatasi sewaktu-waktu.");
+		l.addView(note);
+		Runnable vis = () -> {
+			int p = sp.getSelectedItemPosition();
+			base.setVisibility(p == 2 || p == 3 || p == 4 ? View.VISIBLE : View.GONE);
+			key.setVisibility(p == 3 || p == 4 ? View.VISIBLE : View.GONE);
+			model.setVisibility(p == 4 ? View.VISIBLE : View.GONE);
+			hint.setVisibility(p == 4 ? View.VISIBLE : View.GONE);
+			email.setVisibility(p == 1 ? View.VISIBLE : View.GONE);
+		};
+		sp.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+			boolean first = true;
+			@Override public void onItemSelected(android.widget.AdapterView<?> a, View v, int pos, long id) {
+				if (!first) { Translator.loadProvider(TextEditorActivity.this, cfg, pos); base.setText(cfg.base); key.setText(cfg.key); }
+				first = false;
+				vis.run();
+			}
+			@Override public void onNothingSelected(android.widget.AdapterView<?> a) { }
+		});
+		vis.run();
+		android.widget.ScrollView sv = new android.widget.ScrollView(this);
+		sv.addView(l);
+		EngineTheme.builder(this).setTitle("Terjemah otomatis").setView(sv)
+				.setPositiveButton("Mulai", (d, w) -> {
+					cfg.provider = sp.getSelectedItemPosition();
+					cfg.src = src.getText().toString().trim(); cfg.tgt = tgt.getText().toString().trim();
+					cfg.base = base.getText().toString().trim(); cfg.key = key.getText().toString().trim();
+					cfg.model = model.getText().toString().trim(); cfg.email = email.getText().toString().trim(); cfg.hint = hint.getText().toString().trim();
+					cfg.keepUpper = upper.isChecked(); cfg.overwrite = over.isChecked();
+					Translator.save(this, cfg);
+					List<String> src2 = new ArrayList<>();
+					int sc = rg.getCheckedRadioButtonId() - 100;
+					List<String> pool = sc == 0 ? new ArrayList<>(selected) : sc == 1 ? new ArrayList<>(shown) : new ArrayList<>(store.keys());
+					for (String k : pool) if (cfg.overwrite || store.get(k).isEmpty()) src2.add(k);
+					if (src2.isEmpty()) { Toast.makeText(this, "Tidak ada teks yang perlu diterjemahkan di cakupan itu.", Toast.LENGTH_LONG).show(); return; }
+					runAuto(cfg, src2);
+				})
+				.setNegativeButton("Batal", null).show();
+	}
+
+	private EditText field(LinearLayout l, String hint, String v) {
+		TextView t = new TextView(this); t.setText(hint); t.setTextSize(12); l.addView(t);
+		EditText e = new EditText(this); e.setSingleLine(); e.setText(v); e.setTag(t);
+		l.addView(e);
+		return e;
+	}
+
+	private void runAuto(Translator.Config cfg, List<String> items) {
+		cancelTr = false;
+		final TextView msg = new TextView(this);
+		msg.setPadding(48, 24, 48, 0);
+		msg.setText("Menyiapkan…");
+		final android.app.Dialog dlg = EngineTheme.builder(this).setTitle("Menerjemahkan " + items.size() + " teks").setView(msg).setCancelable(false)
+				.setNegativeButton("Hentikan", (d, w) -> cancelTr = true).show();
+		new Thread(() -> {
+			Translator tr = new Translator(cfg);
+			int done = 0, fail = 0, at = 0;
+			String err = null;
+			int bs = tr.batchSize();
+			while (at < items.size() && !cancelTr) {
+				List<String> part = items.subList(at, Math.min(items.size(), at + bs));
+				try {
+					String[] r = tr.translate(part);
+					for (int i = 0; i < part.size(); i++) { if (r[i] != null) { store.set(part.get(i), r[i]); done++; } else fail++; }
+				} catch (Throwable t) {
+					err = String.valueOf(t.getMessage() != null ? t.getMessage() : t);
+					fail += part.size();
+					if (items.size() - at <= bs || fail >= 3 * bs + 3) break;   // the service keeps refusing: stop
+				}
+				at += part.size();
+				final String m = at + " / " + items.size() + "  (berhasil " + done + ", gagal " + fail + ")";
+				runOnUiThread(() -> msg.setText(m));
+				if (done % 20 == 0) store.save();
+				try { Thread.sleep(tr.delayMs()); } catch (InterruptedException ignored) { }
+			}
+			store.save();
+			final String fin = "Selesai: " + done + " diterjemahkan, " + fail + " dilewati/gagal." + (err == null ? "" : "\nKesalahan terakhir: " + err);
+			runOnUiThread(() -> { dlg.dismiss(); refresh(); EngineTheme.builder(this).setTitle("Terjemah otomatis").setMessage(fin + "\nPeriksa hasilnya; teks yang berubah akan langsung dipakai game bila game sedang berjalan.").setPositiveButton("OK", null).show(); });
+		}, "AutoTranslate").start();
 	}
 
 	private void edit(String key) {

@@ -43,6 +43,7 @@ public class TextEditorActivity extends Activity {
 	private TextView status;
 	private final java.util.Set<String> selected = new java.util.LinkedHashSet<>();
 	private volatile boolean cancelTr;
+	private CheckBox pickMode;
 
 	public static void start(android.content.Context c, String appPath, String title) {
 		Intent i = new Intent(c, TextEditorActivity.class);
@@ -95,13 +96,17 @@ public class TextEditorActivity extends Activity {
 		onlyTodo.setText("Hanya yang belum diterjemahkan");
 		onlyTodo.setOnCheckedChangeListener((v, c) -> refresh());
 		root.addView(onlyTodo);
+		pickMode = new CheckBox(this);
+		pickMode.setText("Mode pilih: ketuk teks untuk mencentang satu per satu");
+		pickMode.setOnCheckedChangeListener((v, c) -> refresh());
+		root.addView(pickMode);
 		ListView list = new ListView(this);
 		adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_2, android.R.id.text1, shown) {
 			@Override public View getView(int pos, View cv, ViewGroup parent) {
 				View v = super.getView(pos, cv, parent);
 				String k = shown.get(pos), t = store.get(k);
 				TextView a = v.findViewById(android.R.id.text1), c = v.findViewById(android.R.id.text2);
-				a.setText((selected.contains(k) ? "☑ " : "") + k);
+				a.setText((selected.contains(k) ? "☑ " : pickMode.isChecked() ? "☐ " : "") + k);
 				v.setBackgroundColor(selected.contains(k) ? Color.argb(40, 0x2E, 0x9E, 0x5B) : Color.TRANSPARENT);
 				a.setTextSize(14);
 				c.setTextSize(13);
@@ -112,7 +117,7 @@ public class TextEditorActivity extends Activity {
 			}
 		};
 		list.setAdapter(adapter);
-		list.setOnItemClickListener((p, v, pos, id) -> { if (selected.isEmpty()) edit(shown.get(pos)); else toggle(shown.get(pos)); });
+		list.setOnItemClickListener((p, v, pos, id) -> { if (pickMode.isChecked() || !selected.isEmpty()) toggle(shown.get(pos)); else edit(shown.get(pos)); });
 		list.setOnItemLongClickListener((p, v, pos, id) -> { toggle(shown.get(pos)); return true; });
 		root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 		LinearLayout bar = new LinearLayout(this);

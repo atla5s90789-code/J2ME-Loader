@@ -284,6 +284,10 @@ struct TextHook {
 			size_t j = i; int letters = 0, hi = 0, spaces = 0;
 			while (j < n && runByte(d[j])) { u1 c = d[j]; if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) letters++; else if (c == ' ') spaces++; else if (c >= 0x80) hi++; j++; }
 			size_t L = j - i;
+			if (i >= 1 && L >= 5 && (size_t)((d[i - 1] << 8) | d[i]) == L - 1) {   // readUTF-style u16 length in front: not part of the text
+				u1 c = d[i]; if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) letters--; else if (c == ' ') spaces--; else if (c >= 0x80) hi--;
+				i++; L--;
+			}
 			if (L >= 4 && letters >= 4 && (size_t)(letters + spaces) * 10 >= L * 7 && hi * 4 <= (int)L) f(i, j);
 			i = j;
 		}

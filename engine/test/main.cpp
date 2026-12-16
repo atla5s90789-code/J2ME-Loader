@@ -110,10 +110,22 @@ int main(int argc, char** argv) {
 		}
 	};
 	std::map<int, std::map<std::string, int>> prof;
-	bool liveDone = false;
+	bool findDone = false, liveDone = false;
 	auto runAll = [&](int from) {
 		for (int step = from; step < 100000; step++) {
 			feedKeys();
+			if (getenv("FIND_AT") && !findDone && (int)vm->now >= atoi(getenv("FIND_AT"))) {   // where does the heap hold this text?
+				findDone = true; std::string f = getenv("FIND_TEXT"); std::u16string f16(f.begin(), f.end());
+				for (u4 p = vm->heapStart; p < vm->heapTop;) {
+					ObjHdr* h = vm->hdr(p); u4 sz = h->size; if (sz < 16) break;
+					if (vm->isObj(p) && h->kind != 0) {
+						int len = vm->arrLen(p); const u1* d = vm->arrData(p);
+						if (h->kind == 8 && len >= (int)f.size() && memmem(d, len, f.data(), f.size())) fprintf(stderr, "FIND byte[%d] at %u\n", len, p);
+						if (h->kind == 5 && len >= (int)f16.size() && memmem(d, (size_t)len * 2, f16.data(), f16.size() * 2)) fprintf(stderr, "FIND char[%d] at %u\n", len, p);
+					}
+					p += sz;
+				}
+			}
 			if (getenv("LIVE_AT") && !liveDone && (int)vm->now >= atoi(getenv("LIVE_AT"))) {   // LIVE_FROM / LIVE_TO: change strings already in memory
 				liveDone = true; std::string f = getenv("LIVE_FROM"), t2 = getenv("LIVE_TO");
 				std::vector<std::pair<std::u16string, std::u16string>> pr{{std::u16string(f.begin(), f.end()), std::u16string(t2.begin(), t2.end())}}; std::vector<int> cn; vm->replaceStrings(pr, cn); std::unordered_map<std::u16string, std::u16string> wn; wn[pr[0].first] = pr[0].second; std::unordered_set<std::u16string> tok; vm->liveTables(wn, tok); fprintf(stderr, "live replaced %d strings, tables %d\n", cn[0], (int)tok.size());

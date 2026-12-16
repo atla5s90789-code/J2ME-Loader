@@ -157,6 +157,11 @@ public final class JarPatcher {
 				j++;
 			}
 			int L = j - i;
+			if (i >= 1 && L >= 5 && ((((d[i - 1] & 0xFF) << 8) | (d[i] & 0xFF)) == L - 1)) {   // readUTF-style u16 length in front: not part of the text
+				int c = d[i] & 0xFF;
+				if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) letters--; else if (c == ' ') spaces--; else if (c >= 0x80) hi--;
+				i++; L--;
+			}
 			if (L >= 4 && letters >= 4 && (letters + spaces) * 10 >= L * 7 && hi * 4 <= L) {
 				String k = new String(d, i, L, StandardCharsets.ISO_8859_1);
 				String rep = p.get(k);

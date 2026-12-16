@@ -264,7 +264,22 @@ void VM::liveTables(const std::unordered_map<std::u16string, std::u16string>& wa
 				else { e.push_back((u1)(0xF0 | (c >> 18))); e.push_back((u1)(0x80 | ((c >> 12) & 0x3F))); e.push_back((u1)(0x80 | ((c >> 6) & 0x3F))); e.push_back((u1)(0x80 | (c & 0x3F))); }
 			}
 			size_t a = lt.slots[i].first, b = lt.slots[i].second;
-			if (e.size() > b - a) continue;   // does not fit: needs a reload
+			if (e.size() > b - a) {   // does not fit the slot: the game keeps reading the old text, so translate it when it makes a String
+				std::u16string old;
+				for (size_t q = a; q < b;) {
+					unsigned c = lt.blob[q++];
+					if (lt.utf8 && c >= 0x80) {
+						int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : 1; c &= 0x3F >> more;
+						while (more-- && q < b) c = (c << 6) | (lt.blob[q++] & 0x3F);
+					}
+					old.push_back((char16_t)c);
+				}
+				std::u16string tr = old; while (!tr.empty() && tr.back() == u' ') tr.pop_back();
+				if (tr.size() >= 2) text.alias[tr] = it->second;
+				if (old.size() >= 2) text.alias[old] = it->second;
+				lt.cur[i] = it->second;   // not reported as live: the game may already hold its own copy, so the app offers a reload
+				continue;
+			}
 			e.resize(b - a, ' ');
 			patches.push_back({a, b, e, i});
 		}

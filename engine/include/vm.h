@@ -189,6 +189,7 @@ struct HostCallbacks {
 struct TextHook {
 	std::mutex mu;
 	std::unordered_map<std::u16string, std::u16string> map;
+	std::unordered_map<std::u16string, std::u16string> alias;   // text still stored in a game table slot -> its newer translation
 	std::unordered_set<std::u16string> seen;
 	std::unordered_set<std::u16string> drawn;            // texts the game drew with drawString (those translate on the spot)
 	std::unordered_map<std::u16string, int> skeletons;   // digit-normalised text -> how many variants were captured
@@ -233,6 +234,7 @@ struct TextHook {
 			int& cnt = skeletons[sk];
 			if (cnt < 3) { cnt++; seen.insert(k); log.push_back(k); }
 		}
+		if (apply) { auto al = alias.find(k); if (al != alias.end()) { rep = al->second; return true; } }
 		if (apply) { auto it = map.find(k); if (it != map.end()) { rep = it->second; return true; } }
 		return false;
 	}

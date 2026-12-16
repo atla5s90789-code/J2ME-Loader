@@ -13,7 +13,10 @@ public class Display implements Runnable {
 	private Display() {
 		int w = prop0(0), h = prop0(1);
 		if (w > 0) W = w; if (h > 0) H = h;
-		screen = Image.createImage(W, H); sg = new Graphics(screen);
+		int hd = prop0(2);
+		while (hd > 1 && (long) W * H * hd * hd > 3500000L) hd--;
+		Image.HD = hd < 1 ? 1 : hd; Image.SW = W; Image.SH = H;
+		screen = Image.createHd(W, H); sg = new Graphics(screen);
 		Thread t = new Thread(this, "EventThread"); t.start();
 	}
 	public static synchronized Display getDisplay(MIDlet m) { if (inst == null) inst = new Display(); return inst; }
@@ -53,7 +56,7 @@ public class Display implements Runnable {
 			paintPending = false;
 			sg.reset();
 			sg.drawImage(buf, 0, 0, Graphics.TOP | Graphics.LEFT);
-			flush0(screen.pix, W, H);
+			flush0(screen.pix, W * Image.HD, H * Image.HD);
 		}
 		return true;
 	}
@@ -67,11 +70,11 @@ public class Display implements Runnable {
 			if (cur instanceof Canvas) {
 				sg.reset();
 				((Canvas) cur).paint(sg);
-				flush0(screen.pix, W, H);
+				flush0(screen.pix, W * Image.HD, H * Image.HD);
 			} else if (cur instanceof Screen) {
 				sg.reset();
 				((Screen) cur).paintScreen(sg);
-				flush0(screen.pix, W, H);
+				flush0(screen.pix, W * Image.HD, H * Image.HD);
 			}
 		}
 	}

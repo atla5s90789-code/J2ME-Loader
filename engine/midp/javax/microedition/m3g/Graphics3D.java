@@ -6,7 +6,7 @@ public final class Graphics3D {
 	private static Graphics3D inst;
 	private int div = 1; private int[] rpix, spix; private int rw, rh;
 	private Object target; private int[] pix; private float[] z; private int tw, th, ox, oy; private int[] clip = new int[4];
-	private int vx, vy, vw, vh; private boolean vpSet; private float zNear, zFar = 1f; private int hints;
+	private int vx, vy, vw, vh, lvx, lvy, lvw, lvh, hd = 1; private boolean vpSet; private float zNear, zFar = 1f; private int hints;   // vx.. are device pixels, lvx.. the logical viewport the game set; hd = HD factor of the target
 	private Camera cam; private float[] proj = new float[16], view = new float[16];
 	private final Light[] lights = new Light[8]; private final float[][] lightM = new float[8][16]; private int nLights;
 	private final int[] ip = new int[48]; private final float[] fp = new float[76 + 8 * 16];
@@ -31,9 +31,9 @@ public final class Graphics3D {
 		int[] rp; int w, h, tx0, ty0; int[] cl;
 		if (t instanceof Graphics) {
 			Graphics g = (Graphics) t;
-			rp = g._pix(); w = g._pw(); h = g._ph(); tx0 = g._tx(); ty0 = g._ty(); cl = g._clip();
+			rp = g._pix(); w = g._pw(); h = g._ph(); tx0 = g._tx(); ty0 = g._ty(); cl = g._clip(); hd = g._scale();
 		} else if (t instanceof Image2D) {
-			Image2D im = (Image2D) t; rp = im.px; w = im.w; h = im.h; tx0 = 0; ty0 = 0; cl = new int[] {0, 0, w, h};
+			Image2D im = (Image2D) t; rp = im.px; w = im.w; h = im.h; tx0 = 0; ty0 = 0; cl = new int[] {0, 0, w, h}; hd = 1;
 		} else throw new IllegalArgumentException();
 		int d = 1;
 		try { String v = System.getProperty("engine.render3d"); if (v != null) d = Integer.parseInt(v); } catch (Exception e) { d = 1; }
@@ -47,6 +47,7 @@ public final class Graphics3D {
 		} else { pix = rp; tw = w; th = h; }
 		target = t; this.hints = hints;
 		if (depth) { if (z == null || z.length != tw * th) z = new float[tw * th]; } else z = null;
+		vx = lvx * hd; vy = lvy * hd; vw = lvw * hd; vh = lvh * hd;
 		if (!vpSet || vx + vw > rw + 4096) { vx = 0; vy = 0; vw = rw; vh = rh; }
 	}
 	public void releaseTarget() {
@@ -59,10 +60,10 @@ public final class Graphics3D {
 	public Object getTarget() { return target; }
 	public void setViewport(int x, int y, int w, int h) {
 		if (w <= 0 || h <= 0 || w > 1024 || h > 1024) throw new IllegalArgumentException();
-		vx = x; vy = y; vw = w; vh = h; vpSet = true;
+		lvx = x; lvy = y; lvw = w; lvh = h; vx = x * hd; vy = y * hd; vw = w * hd; vh = h * hd; vpSet = true;
 	}
-	public int getViewportX() { return vx; } public int getViewportY() { return vy; }
-	public int getViewportWidth() { return vw; } public int getViewportHeight() { return vh; }
+	public int getViewportX() { return vx / hd; } public int getViewportY() { return vy / hd; }
+	public int getViewportWidth() { return vw / hd; } public int getViewportHeight() { return vh / hd; }
 	public void setDepthRange(float n, float f) { zNear = n; zFar = f; }
 	public float getDepthRangeNear() { return zNear; } public float getDepthRangeFar() { return zFar; }
 	public boolean isDepthBufferEnabled() { return z != null; }
@@ -286,7 +287,7 @@ public final class Graphics3D {
 			hw = s.cw * 0.5f * sc; hh = s.ch * 0.5f * sc;
 		} else {
 			float d = proj[15] == 1f ? 1f : -ez;
-			hw = s.cw * 0.5f * (2f / vw) * d / proj[0]; hh = s.ch * 0.5f * (2f / vh) * d / proj[5];
+			hw = s.cw * hd * 0.5f * (2f / vw) * d / proj[0]; hh = s.ch * hd * 0.5f * (2f / vh) * d / proj[5];
 		}
 		float[] pos = {ex - hw, ey + hh, ez, ex + hw, ey + hh, ez, ex + hw, ey - hh, ez, ex - hw, ey - hh, ez};
 		VertexBuffer vb = new VertexBuffer();

@@ -135,6 +135,41 @@ void registerMidpNatives(VM& vm) {
 		roundRect(arr(vm, a[0]), I(1), clipOf(a, 2, 0, 0, vm, 0), a[6], I(7), I(8), I(9), I(10), I(11), I(12), I(13) != 0); })
 	NAT("javax/microedition/lcdui/Graphics.image0([IIIIII[IIIIIIIII)V", {
 		drawImage(arr(vm, a[0]), I(1), clipOf(a, 2, 0, 0, vm, 0), arr(vm, a[6]), I(7), I(8), I(9), I(10), I(11), I(12), I(13), I(14)); })
+	// HD mode: image blit between surfaces with different device-pixel scales (ds = destination, ss = source), nearest sampling.
+	// Offsets sx,sy,w,h,dx,dy and sw are logical; the clip and the destination row stride (pw) are in device pixels.
+	NAT("javax/microedition/lcdui/Graphics.imageS0([IIIIII[IIIIIIIIIII)V", {
+		u4* p = arr(vm, a[0]); int pw = I(1); Clip c = clipOf(a, 2, 0, 0, vm, 0);
+		const u4* sp = arr(vm, a[6]); int sw = I(7), sx = I(8), sy = I(9), w = I(10), h = I(11), dx = I(12), dy = I(13), tr = I(14), ds = I(15), ss = I(16);
+		if (ds < 1 || ss < 1 || w <= 0 || h <= 0) return;
+		int dw = (tr & 4) ? h : w, dh = (tr & 4) ? w : h;
+		i8 sstride = (i8)sw * ss; i4 slen = vm.arrLen(a[6]);
+		int X0 = std::max(c.x0, dx * ds), Y0 = std::max(c.y0, dy * ds), X1 = std::min(c.x1, (dx + dw) * ds), Y1 = std::min(c.y1, (dy + dh) * ds);
+		bool fi = tr == 2 || tr == 3 || tr == 6 || tr == 7, fj = tr == 1 || tr == 3 || tr == 5 || tr == 7, sw2 = (tr & 4) != 0;
+		for (int Y = Y0; Y < Y1; Y++) {
+			int v = (Y - dy * ds) / ds, fv = (Y - dy * ds) % ds;
+			u4* drow = p + (size_t)Y * pw;
+			for (int X = X0; X < X1; X++) {
+				int u = (X - dx * ds) / ds, fu = (X - dx * ds) % ds;
+				int i, j, fi_, fj_;
+				if (!sw2) { i = u; j = v; fi_ = fu; fj_ = fv; } else { i = v; j = u; fi_ = fv; fj_ = fu; }
+				if (fi) { i = w - 1 - i; fi_ = ds - 1 - fi_; }
+				if (fj) { j = h - 1 - j; fj_ = ds - 1 - fj_; }
+				i8 col = (i8)(sx + i) * ss + (i8)fi_ * ss / ds, row = (i8)(sy + j) * ss + (i8)fj_ * ss / ds;
+				i8 idx = row * sstride + col;
+				if (idx < 0 || idx >= slen) continue;
+				blend(&drow[X], sp[idx]);
+			}
+		} })
+	NAT("javax/microedition/lcdui/Graphics.rgbS0([IIIIII[IIIIIIIII)V", {
+		u4* p = arr(vm, a[0]); int pw = I(1); Clip c = clipOf(a, 2, 0, 0, vm, 0);
+		u4* sp = arr(vm, a[6]); int off = I(7), scan = I(8), x = I(9), y = I(10), w = I(11), h = I(12); bool al = I(13); int ds = I(14);
+		i4 slen = vm.arrLen(a[6]);
+		for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
+			i8 idx = (i8)off + (i8)j * scan + i;
+			if (idx < 0 || idx >= slen) continue;
+			u4 px = sp[idx]; if (!al) px |= 0xFF000000;
+			for (int q = 0; q < ds; q++) for (int r = 0; r < ds; r++) plot(p, pw, c, px, (x + i) * ds + r, (y + j) * ds + q);
+		} })
 	NAT("javax/microedition/lcdui/Graphics.rgb0([IIIIII[IIIIIIII)V", {
 		u4* p = arr(vm, a[0]); int pw = I(1); Clip c = clipOf(a, 2, 0, 0, vm, 0);
 		u4* s = arr(vm, a[6]); int off = I(7), scan = I(8), x = I(9), y = I(10), w = I(11), h = I(12); bool al = I(13);

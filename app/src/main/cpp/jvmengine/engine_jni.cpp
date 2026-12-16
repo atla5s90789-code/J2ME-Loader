@@ -21,6 +21,7 @@ using namespace jvm;
 namespace {
 
 static std::atomic<int> g_render3d{1};
+static std::atomic<int> g_hd{1};
 struct Engine {
 	VM vm;
 	ZipArchive lib, app;
@@ -283,7 +284,7 @@ FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmid
 		e->events.pop_front(); return true;
 	};
 	vm.host.onFlush = [e](const u4* p, int w, int h) { e->frame.assign(p, p + (size_t)w * h); e->fw = w; e->fh = h; };
-	vm.host.screenProp = [e](int which) { return which == 0 ? e->sw : e->sh; };
+	vm.host.screenProp = [e](int which) { return which == 0 ? e->sw : which == 1 ? e->sh : g_hd.load(); };
 	vm.host.rmsLoad = [e](const std::string& n, std::vector<u1>& o) { auto it = e->rms.find(n); if (it == e->rms.end()) return false; o = it->second; return true; };
 	vm.host.rmsSave = [e](const std::string& n, const std::vector<u1>& d) { e->rms[n] = d; persistRms(e, n); };
 	vm.host.rmsDelete = [e](const std::string& n) { e->rms.erase(n); persistRms(e, n); };
@@ -538,6 +539,7 @@ FN(jboolean, nRewindPop)(JNIEnv* env, jclass, jlong h, jint steps) {
 	if (r) { std::lock_guard<std::mutex> g(e->evMutex); e->events.clear(); e->events.push_back({7, 0, 0}); }
 	return r;
 }
+FN(void, nSetHd)(JNIEnv*, jclass, jint d) { g_hd = d < 1 ? 1 : d > 4 ? 4 : d; }
 FN(void, nSetRender3d)(JNIEnv*, jclass, jint d) { g_render3d = d < 1 ? 1 : d > 4 ? 4 : d; }
 FN(jint, nRewindSize)(JNIEnv*, jclass, jlong h) { Engine* e = (Engine*)(intptr_t)h; return e ? e->rewind.size() : 0; }
 FN(void, nDestroy)(JNIEnv* env, jclass, jlong h) {

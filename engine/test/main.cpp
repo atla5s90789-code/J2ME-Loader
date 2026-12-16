@@ -66,7 +66,7 @@ int main(int argc, char** argv) {
 	std::map<std::string, std::vector<u1>> rms;
 	std::deque<std::array<int, 3>> events;
 	vm->host.onFlush = [&](const u4* p, int w, int h) { lastFrame.assign(p, p + (size_t)w * h); fw = w; fh = h; };
-	vm->host.screenProp = [](int which) { return which == 0 ? 240 : 320; };
+	vm->host.screenProp = [](int which) { if (which == 2) { const char* h = getenv("HD"); return h ? atoi(h) : 1; } return which == 0 ? 240 : 320; };
 	vm->host.pollEvent = [&](int* ev) { if (events.empty()) return false; for (int i = 0; i < 3; i++) ev[i] = events.front()[i]; events.pop_front(); return true; };
 	vm->host.rmsLoad = [&](const std::string& n, std::vector<u1>& o) { auto it = rms.find(n); if (it == rms.end()) return false; o = it->second; return true; };
 	vm->host.rmsSave = [&](const std::string& n, const std::vector<u1>& d) { rms[n] = d; };

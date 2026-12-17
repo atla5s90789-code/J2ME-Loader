@@ -174,6 +174,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		long h = handle;
 		if (h == 0 || settings == null) return;
 		NativeEngine.nTextConfig(h, settings.textCapture, settings.textApply, true, settings.textKeepSize);
+		cheats().push(h);
 		String[][] kv = textStore.arrays();
 		boolean apply = settings.textApply;
 		if (apply) NativeEngine.nTextSetMap(h, kv[0], kv[1], false);
@@ -692,11 +693,46 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		}, () -> paused = false);
 	}
 
+	private ru.playsoftware.j2meloader.engine.text.CheatManager cheatMgr;
+
+	private ru.playsoftware.j2meloader.engine.text.CheatManager cheats() {
+		if (cheatMgr == null) cheatMgr = new ru.playsoftware.j2meloader.engine.text.CheatManager(this, appPath);
+		return cheatMgr;
+	}
+
+	/** Lists the cheat/debug switches found inside the game; ticking one turns it on in the running game. */
+	private void showBuiltinCheats() {
+		paused = true;
+		final android.app.ProgressDialog pd = android.app.ProgressDialog.show(this, "Cheat bawaan game", "Mencari di dalam game…", true, false);
+		new Thread(() -> {
+			final java.util.List<ru.playsoftware.j2meloader.engine.text.CheatScanner.Cheat> list = cheats().list();
+			runOnUiThread(() -> {
+				pd.dismiss();
+				if (list.isEmpty()) {
+					EngineTheme.builder(this).setTitle("Cheat bawaan game")
+							.setMessage("Tidak ditemukan saklar cheat/debug di dalam game ini. Pencarian membaca teks dan penanda di kode game, jadi cheat yang hanya lewat kombinasi tombol tidak terdeteksi.")
+							.setPositiveButton("OK", (d, w) -> paused = false).setOnCancelListener(d -> paused = false).show();
+					return;
+				}
+				String[] names = new String[list.size()];
+				boolean[] checked = new boolean[list.size()];
+				for (int i = 0; i < names.length; i++) {
+					ru.playsoftware.j2meloader.engine.text.CheatScanner.Cheat c = list.get(i);
+					names[i] = "\"" + c.label + "\"  [" + c.id() + (c.on == 1 ? "" : " = 0") + "]";
+					checked[i] = cheats().isOn(c);
+				}
+				EngineTheme.builder(this).setTitle("Cheat bawaan game (" + list.size() + ")")
+						.setMultiChoiceItems(names, checked, (d, which, isChecked) -> { cheats().set(list.get(which), isChecked); cheats().push(handle); })
+						.setPositiveButton("Tutup", (d, w) -> paused = false).setOnCancelListener(d -> paused = false).show();
+			});
+		}, "CheatScan").start();
+	}
+
 	private void showMenu() {
 		paused = true;
 		String[] items = {"Save state", "Load state", "Rewind 5 s", "Rewind 15 s",
 				"Speed: " + speed + "x (tap = next, 0.5x-4x)", "Pengaturan layar & interpreter", "Live log", "Edit tombol",
-				"Pencarian memori (cheat)", "Tema warna", "Editor teks (dump/terjemah)", "Exit"};
+				"Pencarian memori (cheat)", "Tema warna", "Editor teks (dump/terjemah)", "Cheat bawaan game", "Exit"};
 		EngineTheme.builder(this)
 				.setTitle(title != null ? title : "J2ME engine")
 				.setItems(items, (d, which) -> {
@@ -712,7 +748,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 						case 8: showMemory(); return;
 						case 9: pickTheme(); return;
 						case 10: harvestText(); ru.playsoftware.j2meloader.engine.text.TextEditorActivity.start(this, appPath, title); return;
-						case 11: finish(); break;
+						case 11: showBuiltinCheats(); return;
+						case 12: finish(); break;
 						default: break;
 					}
 					paused = false;

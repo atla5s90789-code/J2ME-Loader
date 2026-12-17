@@ -40,6 +40,7 @@ struct Engine {
 	// memory search
 	int msize = 4; std::vector<u4> maddr; std::vector<i4> mprev;
 	struct Freeze { u4 addr; int size; i4 val; }; std::vector<Freeze> freezes;
+	struct Forced { std::string cls, field; i4 val; }; std::vector<Forced> forced; std::mutex forcedMu;   // game flags switched on by the user (built-in cheats)
 	std::unordered_map<u4, Glyph> glyphCache; std::unordered_set<u4> glyphMiss;
 	~Engine() {}
 };
@@ -326,6 +327,15 @@ FN(jint, nFrame)(JNIEnv* env, jclass, jlong h, jint dtMs, jint budgetUs) {
 	e->env = env; VM& vm = e->vm;
 	auto t0 = std::chrono::steady_clock::now();
 	for (auto& f : e->freezes) memWrite(vm, f.addr, f.size, f.val);
+	{
+		std::lock_guard<std::mutex> g(e->forcedMu);
+		for (auto& f : e->forced) {   // rewritten every frame because the game may reset its own flag
+			auto it = vm.classByName.find(f.cls);
+			if (it == vm.classByName.end() || !it->second || vm.classInit[it->second->id] == 0) continue;
+			for (Field& fd : it->second->fields)
+				if ((fd.access & ACC_STATIC) && fd.name == f.field && !fd.isWide && !fd.isRef) { *vm.staticPtr(fd.slot) = (u4)f.val; break; }
+		}
+	}
 	u4 target = vm.now + (u4)dtMs;
 	while (vm.now < target && !vm.exitRequested) {
 		u4 step = std::min<u4>(8, target - vm.now);
@@ -530,6 +540,22 @@ FN(void, nMemFreeze)(JNIEnv*, jclass, jlong h, jint addr, jint size, jint value,
 	Engine* e = (Engine*)(intptr_t)h; if (!e) return;
 	for (size_t i = 0; i < e->freezes.size(); i++) if (e->freezes[i].addr == (u4)addr) { e->freezes.erase(e->freezes.begin() + i); break; }
 	if (on) e->freezes.push_back({(u4)addr, size, value});
+}
+FN(void, nSetCheats)(JNIEnv* env, jclass, jlong h, jobjectArray cls, jobjectArray fld, jintArray val) {
+	Engine* e = (Engine*)(intptr_t)h; if (!e) return;
+	jsize n = env->GetArrayLength(cls);
+	std::vector<Engine::Forced> v;
+	jint* vp = env->GetIntArrayElements(val, nullptr);
+	for (jsize i = 0; i < n; i++) {
+		jstring a = (jstring)env->GetObjectArrayElement(cls, i), b = (jstring)env->GetObjectArrayElement(fld, i);
+		const char* ac = env->GetStringUTFChars(a, nullptr); const char* bc = env->GetStringUTFChars(b, nullptr);
+		v.push_back({ac, bc, vp[i]});
+		env->ReleaseStringUTFChars(a, ac); env->ReleaseStringUTFChars(b, bc);
+		env->DeleteLocalRef(a); env->DeleteLocalRef(b);
+	}
+	env->ReleaseIntArrayElements(val, vp, JNI_ABORT);
+	std::lock_guard<std::mutex> g(e->forcedMu);
+	e->forced = v;
 }
 FN(jint, nMemFrozen)(JNIEnv*, jclass, jlong h) { Engine* e = (Engine*)(intptr_t)h; return e ? (jint)e->freezes.size() : 0; }
 FN(void, nRewindPush)(JNIEnv* env, jclass, jlong h) { Engine* e = (Engine*)(intptr_t)h; if (e) { e->env = env; e->rewind.push(e->vm); e->env = nullptr; } }

@@ -79,6 +79,55 @@ public class CheatScanner {
 		return r;
 	}
 
+	public static class Combo {
+		public String where; public int[] keys;
+		public String text() { StringBuilder b = new StringBuilder(); for (int k : keys) { if (b.length() > 0) b.append(' '); b.append(keyName(k)); } return b.toString(); }
+	}
+
+	public static String keyName(int k) {
+		switch (k) { case -1: return "↑"; case -2: return "↓"; case -3: return "←"; case -4: return "→"; case -5: return "OK"; case -6: return "SoftL"; case -7: return "SoftR"; case 42: return "*"; case 35: return "#"; }
+		return k >= 48 && k <= 57 ? String.valueOf((char) k) : "?" + k;
+	}
+
+	/** Key sequences hard-coded in the game (arrays of key codes), the way cheat codes are usually stored. */
+	public static List<Combo> combos(File jar) throws Exception {
+		List<Combo> out = new ArrayList<>();
+		java.util.Set<String> seen = new java.util.HashSet<>();
+		try (ZipFile z = new ZipFile(jar)) {
+			java.util.Enumeration<? extends ZipEntry> en = z.entries();
+			while (en.hasMoreElements()) {
+				ZipEntry e = en.nextElement();
+				if (!e.getName().endsWith(".class") || e.getSize() > 2_000_000) continue;
+				byte[] d;
+				try (InputStream in = z.getInputStream(e)) { d = readAll(in); }
+				Cls c;
+				try { c = parse(d); } catch (Throwable t) { continue; }
+				if (c == null) continue;
+				boolean keyCls = false;
+				for (Meth m : c.methods) if (m.name.startsWith("key") && m.desc.equals("(I)V") || m.name.equals("handleKey")) keyCls = true;
+				for (Meth m : c.methods) {
+					for (int[] k : m.combos) {
+						boolean special = false;
+						for (int v : k) if (v < 48 || v == 35 || v == 42) special = true;
+						if (!keyCls && !special) continue;   // digits-only arrays outside a key handler are mostly data tables
+						Combo cb = new Combo(); cb.keys = k; cb.where = c.name + "." + m.name;
+						if (seen.add(cb.text())) out.add(cb);
+					}
+					boolean keyish = m.name.toLowerCase(Locale.ROOT).contains("key");
+					for (Str st : m.strings) {
+						String t = st.text;
+						if (!keyish || t.length() < 4 || t.length() > 16 || !t.matches("[0-9#*]+")) continue;
+						int[] k = new int[t.length()];
+						for (int i = 0; i < k.length; i++) k[i] = t.charAt(i);
+						Combo cb = new Combo(); cb.keys = k; cb.where = c.name + "." + m.name;
+						if (seen.add(cb.text())) out.add(cb);
+					}
+				}
+			}
+		}
+		return out;
+	}
+
 	private static void add(Map<String, Cheat> out, String cls, String field, int on, String label, String where, int score) {
 		String id = cls + "." + field;
 		Cheat c = out.get(id);
@@ -103,7 +152,7 @@ public class CheatScanner {
 	private static class Fld { String name, desc; int acc; }
 	private static class Str { String text; int pc; }
 	private static class Site { Cls cls; Meth meth; int pc; String key; Site(Cls c, Meth m, int pc, String k) { cls = c; meth = m; this.pc = pc; key = k; } }
-	private static class Meth { String name, desc; int acc; byte[] code; int codeLen; List<Str> strings = new ArrayList<>(); List<Site> calls = new ArrayList<>(); }
+	private static class Meth { String name, desc; int acc; byte[] code; int codeLen; List<Str> strings = new ArrayList<>(); List<Site> calls = new ArrayList<>(); List<int[]> combos = new ArrayList<>(); }
 	private static class Cls { String name; Object[] cp; int[] tag; List<Fld> fields = new ArrayList<>(); List<Meth> methods = new ArrayList<>(); }
 	private static class Guard { String cls, field; int on; }
 
@@ -213,9 +262,24 @@ public class CheatScanner {
 	/** Collects the text constants and the calls of a method. */
 	private static void analyse(Cls c, Meth m) {
 		byte[] code = m.code;
+		int[] pv = new int[3], po = new int[3];   // the last three instructions: opcode and constant value
+		java.util.ArrayList<Integer> run = new java.util.ArrayList<>(); runOp = 0;
 		for (int pc = 0; pc < code.length;) {
 			int op = code[pc] & 0xFF, len = insLen(code, pc);
 			if (len <= 0) break;
+			if (op == 79 || op == 84 || op == 85 || op == 86) {   // iastore/bastore/castore/sastore: dup, index, value, store = an array initialiser
+				if (po[1] == 1000 && po[0] == 1000 && po[2] == 89) {
+					int idx = pv[1], val = pv[0];
+					if (idx == 0) { flushRun(m, run); }
+					if (run.isEmpty()) runOp = op;
+					if (idx == run.size()) run.add(val); else flushRun(m, run);
+				} else flushRun(m, run);
+			}
+			po[2] = po[1]; pv[2] = pv[1]; po[1] = po[0]; pv[1] = pv[0];
+			if (op >= 2 && op <= 8) { po[0] = 1000; pv[0] = op - 3; }
+			else if (op == 16) { po[0] = 1000; pv[0] = code[pc + 1]; }
+			else if (op == 17) { po[0] = 1000; pv[0] = (short) u16(code, pc + 1); }
+			else { po[0] = op; pv[0] = 0; }
 			if (op == 18 || op == 19) {
 				int idx = op == 18 ? code[pc + 1] & 0xFF : u16(code, pc + 1);
 				if (idx < c.tag.length && c.tag[idx] == 8) { Str s = new Str(); s.text = (String) c.cp[(Integer) c.cp[idx]]; s.pc = pc; m.strings.add(s); }
@@ -228,6 +292,29 @@ public class CheatScanner {
 			}
 			pc += len;
 		}
+		flushRun(m, run);
+	}
+
+	/** A finished array initialiser: kept when it is a plausible key sequence (a cheat code), not a keypad table. */
+	private static int runOp;
+	private static void flushRun(Meth m, java.util.ArrayList<Integer> run) {
+		int n = run.size();
+		if (n >= 4 && n <= 24) {
+			boolean ok = true, same = true, asc = true, special = false;
+			for (int i = 0; i < n; i++) {
+				int v = run.get(i);
+				if (!((v >= 48 && v <= 57) || v == 35 || v == 42 || (v <= -1 && v >= -7))) { ok = false; break; }
+				if (v != run.get(0)) same = false;
+				if (v < 48 || v == 35 || v == 42) special = true;
+				if (i > 0 && v != run.get(i - 1) + 1) asc = false;
+			}
+			if (ok && !same && !(asc && n >= 6) && (special || runOp == 79)) {   // plain digits in byte/char arrays are mostly text tables
+				int[] k = new int[n];
+				for (int i = 0; i < n; i++) k[i] = run.get(i);
+				m.combos.add(k);
+			}
+		}
+		run.clear();
 	}
 
 	/** The static flag test (getstatic + ifeq/ifne) whose jump skips the code at target, nearest first. */

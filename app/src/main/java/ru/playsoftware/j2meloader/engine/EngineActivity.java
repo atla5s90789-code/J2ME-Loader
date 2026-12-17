@@ -706,14 +706,16 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		final android.app.ProgressDialog pd = android.app.ProgressDialog.show(this, "Cheat bawaan game", "Mencari di dalam game…", true, false);
 		new Thread(() -> {
 			final java.util.List<ru.playsoftware.j2meloader.engine.text.CheatScanner.Cheat> list = cheats().list();
+			final java.util.List<ru.playsoftware.j2meloader.engine.text.CheatScanner.Combo> combos = cheats().combos();
 			runOnUiThread(() -> {
 				pd.dismiss();
-				if (list.isEmpty()) {
+				if (list.isEmpty() && combos.isEmpty()) {
 					EngineTheme.builder(this).setTitle("Cheat bawaan game")
-							.setMessage("Tidak ditemukan saklar cheat/debug di dalam game ini. Pencarian membaca teks dan penanda di kode game, jadi cheat yang hanya lewat kombinasi tombol tidak terdeteksi.")
+							.setMessage("Tidak ditemukan saklar cheat/debug maupun urutan tombol cheat di dalam game ini. Pencarian membaca teks, penanda, dan urutan tombol di kode game; cheat yang disusun dengan cara lain tidak terdeteksi.")
 							.setPositiveButton("OK", (d, w) -> paused = false).setOnCancelListener(d -> paused = false).show();
 					return;
 				}
+				if (list.isEmpty()) { showCombos(combos); return; }
 				String[] names = new String[list.size()];
 				boolean[] checked = new boolean[list.size()];
 				for (int i = 0; i < names.length; i++) {
@@ -721,11 +723,36 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 					names[i] = "\"" + c.label + "\"  [" + c.id() + (c.on == 1 ? "" : " = 0") + "]";
 					checked[i] = cheats().isOn(c);
 				}
-				EngineTheme.builder(this).setTitle("Cheat bawaan game (" + list.size() + ")")
+				android.app.AlertDialog.Builder b = EngineTheme.builder(this).setTitle("Cheat bawaan game (" + list.size() + ")")
 						.setMultiChoiceItems(names, checked, (d, which, isChecked) -> { cheats().set(list.get(which), isChecked); cheats().push(handle); })
-						.setPositiveButton("Tutup", (d, w) -> paused = false).setOnCancelListener(d -> paused = false).show();
+						.setPositiveButton("Tutup", (d, w) -> paused = false).setOnCancelListener(d -> paused = false);
+				if (!combos.isEmpty()) b.setNeutralButton("Kombinasi tombol (" + combos.size() + ")", (d, w) -> showCombos(combos));
+				b.show();
 			});
 		}, "CheatScan").start();
+	}
+
+	/** Key sequences found in the game's code; a tap types the sequence into the game. */
+	private void showCombos(java.util.List<ru.playsoftware.j2meloader.engine.text.CheatScanner.Combo> combos) {
+		paused = true;
+		String[] names = new String[combos.size()];
+		for (int i = 0; i < names.length; i++) names[i] = combos.get(i).text() + "\n" + combos.get(i).where;
+		EngineTheme.builder(this).setTitle("Kandidat kombinasi tombol (" + combos.size() + ") - ketuk untuk mengetik")
+				.setItems(names, (d, which) -> {
+					paused = false;
+					typeKeys(combos.get(which).keys);
+				})
+				.setPositiveButton("Tutup", (d, w) -> paused = false).setOnCancelListener(d -> paused = false).show();
+	}
+
+	private void typeKeys(int[] keys) {
+		final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+		for (int i = 0; i < keys.length; i++) {
+			final int k = keys[i];
+			h.postDelayed(() -> onKey(0, k), 600 + i * 350L);
+			h.postDelayed(() -> onKey(1, k), 600 + i * 350L + 150);
+		}
+		toastUi("Mengetik kombinasi… (" + keys.length + " tombol). Kombinasi hanya bekerja di layar tempat game memintanya.");
 	}
 
 	private void showMenu() {

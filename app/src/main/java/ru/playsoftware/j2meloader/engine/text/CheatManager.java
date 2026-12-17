@@ -58,6 +58,40 @@ public class CheatManager {
 		return list;
 	}
 
+	private List<CheatScanner.Combo> combos;
+
+	/** Blocking: hard-coded key sequences (cheat codes), cached like the switches. */
+	public synchronized List<CheatScanner.Combo> combos() {
+		if (combos != null) return combos;
+		combos = new ArrayList<>();
+		File cf = new File(ctx.getFilesDir(), "engine_combos_" + key + ".txt");
+		try {
+			if (cf.exists() && cf.lastModified() >= jar.lastModified()) {
+				try (BufferedReader r = new BufferedReader(new FileReader(cf))) {
+					String l;
+					while ((l = r.readLine()) != null) {
+						String[] f = l.split("\t", -1);
+						if (f.length < 2 || f[1].isEmpty()) continue;
+						String[] ks = f[1].split(",");
+						CheatScanner.Combo c = new CheatScanner.Combo(); c.where = f[0]; c.keys = new int[ks.length];
+						for (int i = 0; i < ks.length; i++) c.keys[i] = Integer.parseInt(ks[i]);
+						combos.add(c);
+					}
+				}
+				return combos;
+			}
+			combos = CheatScanner.combos(jar);
+			try (FileWriter w = new FileWriter(cf)) {
+				for (CheatScanner.Combo c : combos) {
+					StringBuilder b = new StringBuilder();
+					for (int k : c.keys) { if (b.length() > 0) b.append(','); b.append(k); }
+					w.write(c.where + "\t" + b + "\n");
+				}
+			}
+		} catch (Throwable t) { /* nothing found */ }
+		return combos;
+	}
+
 	public synchronized boolean isOn(CheatScanner.Cheat c) { return on.contains(c.id()); }
 
 	public synchronized void set(CheatScanner.Cheat c, boolean v) {

@@ -44,7 +44,7 @@ int main(int argc, char** argv) {
 	vm->host.listResources = [&]() { std::vector<std::string> r; for (auto& d : dirs) { DIR* dp = opendir(d.c_str()); if (!dp) continue; while (dirent* en = readdir(dp)) if (en->d_type == DT_REG) r.push_back(en->d_name); closedir(dp); } return r; };
 	vm->host.getProperty = [&](const std::string& k, bool& f) -> std::string {
 		f = true;
-		if (k == "engine.render3d") { const char* r = getenv("RENDER3D"); return r ? r : "1"; }
+		if (k == "engine.render3d") { const char* r = getenv("RENDER3D"); return r ? r : "0"; }
 		if (k.compare(0, 4, "app:") == 0) {
 			std::vector<u1> mf;
 			for (auto& d : dirs) if (readFile(d + "/META-INF/MANIFEST.MF", mf)) break;

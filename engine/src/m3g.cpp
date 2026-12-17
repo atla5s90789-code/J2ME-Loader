@@ -1,3 +1,4 @@
+#include <functional>
 // M3G (JSR-184) software triangle pipeline: vertex transform, lighting, clipping, rasterisation
 // with z-buffer, perspective-correct texturing, fog and blending. All inputs/outputs live in
 // arena arrays so the 3D state snapshots like everything else.
@@ -8,6 +9,10 @@
 #include <vector>
 #include <zlib.h>
 
+#include <thread>
+#include <mutex>
+#include <condition_variable>
+#include <atomic>
 namespace jvm {
 
 #define NAT(key, ...) vm.registerNative(key, [](VM& vm, Thread& t, u4* a) { (void)vm; (void)t; (void)a; __VA_ARGS__ });
@@ -30,19 +35,22 @@ struct Ctx {
 inline float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
 inline int wrapIdx(int i, int n, int mode) {
-	if (mode == 0) { i %= n; if (i < 0) i += n; return i; }
+	if (mode == 0) { if ((n & (n - 1)) == 0) return i & (n - 1); i %= n; if (i < 0) i += n; return i; }
 	return i < 0 ? 0 : i >= n ? n - 1 : i;
 }
+inline int ffloor(float v) { int i = (int)v; return (float)i > v ? i - 1 : i; }
+static const float* byteToUnit() { static float t[256]; static bool init = false; if (!init) { for (int i = 0; i < 256; i++) t[i] = i / 255.f; init = true; } return t; }
 
 void sampleTex(const Ctx& c, float s, float t, float* o) {
 	float u = s * c.tw - 0.5f, v = t * c.th - 0.5f;
 	if (c.tfilter == 0) {
-		int x = wrapIdx((int)std::floor(u + 0.5f), c.tw, c.wrapS), y = wrapIdx((int)std::floor(v + 0.5f), c.th, c.wrapT);
+		int x = wrapIdx(ffloor(u + 0.5f), c.tw, c.wrapS), y = wrapIdx(ffloor(v + 0.5f), c.th, c.wrapT);
 		u4 p = c.tex[y * c.tw + x];
-		o[0] = ((p >> 16) & 255) / 255.f; o[1] = ((p >> 8) & 255) / 255.f; o[2] = (p & 255) / 255.f; o[3] = (p >> 24) / 255.f;
+		static const float* L = byteToUnit();
+		o[0] = L[(p >> 16) & 255]; o[1] = L[(p >> 8) & 255]; o[2] = L[p & 255]; o[3] = L[p >> 24];
 		return;
 	}
-	int x0 = (int)std::floor(u), y0 = (int)std::floor(v); float fx = u - x0, fy = v - y0;
+	int x0 = ffloor(u), y0 = ffloor(v); float fx = u - x0, fy = v - y0;
 	int xa = wrapIdx(x0, c.tw, c.wrapS), xb = wrapIdx(x0 + 1, c.tw, c.wrapS), ya = wrapIdx(y0, c.th, c.wrapT), yb = wrapIdx(y0 + 1, c.th, c.wrapT);
 	u4 p[4] = {c.tex[ya * c.tw + xa], c.tex[ya * c.tw + xb], c.tex[yb * c.tw + xa], c.tex[yb * c.tw + xb]};
 	float w[4] = {(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy};
@@ -85,6 +93,7 @@ void raster(const Ctx& c, const Vtx& A, const Vtx& B, const Vtx& C, bool flat) {
 	Plane ps = plane(A.s, B.s, C.s, true), pt = plane(A.t, B.t, C.t, true), pf = plane(A.fd, B.fd, C.fd, true);
 	bool fastWrite = c.blend == 0 && !c.fogMode && !c.tex && c.athr == 0 && (c.cmask & 0xE);
 	const float eps = -1e-5f;
+	const float* LUT = byteToUnit();
 	for (int y = miny; y <= maxy; y++) {
 		float py = y + 0.5f;
 		float lo = (float)minx, hi = (float)maxx; bool empty = false;
@@ -100,16 +109,36 @@ void raster(const Ctx& c, const Vtx& A, const Vtx& B, const Vtx& C, bool flat) {
 		float rr = pr.ay * py + pr.c, gr = pg.ay * py + pg.c, br = pb.ay * py + pb.c, ar = pa.ay * py + pa.c;
 		float sr = ps.ay * py + ps.c, tr = pt.ay * py + pt.c, fr = pf.ay * py + pf.c;
 		u4* row = c.pix + y * c.pw; float* zrow = c.zb ? c.zb + y * c.pw : nullptr;
-		for (int x = xs; x <= xe; x++) {
-			float px = x + 0.5f;
-			float z = pz.ax * px + zr;
+		const float px0 = xs + 0.5f;
+		float Zc = pz.ax * px0 + zr, Qc = pq.ax * px0 + qr, Rc = pr.ax * px0 + rr, Gc = pg.ax * px0 + gr, Bc = pb.ax * px0 + br, Ac = pa.ax * px0 + ar;
+		float Sc = ps.ax * px0 + sr, Tc = pt.ax * px0 + tr, Fc = pf.ax * px0 + fr;
+		// Perspective-correct attributes are computed exactly every SPAN pixels and interpolated linearly in between.
+		const int SPAN = 8;
+		int spanLeft = 0; bool spanOK = false;
+		float cr = 0, cg = 0, cb = 0, ca = 0, cs = 0, ct = 0, cf = 0, dr = 0, dg = 0, db = 0, da = 0, dsv = 0, dtv = 0, dfv = 0;
+		for (int x = xs; x <= xe; x++, spanLeft--, Zc += pz.ax, Qc += pq.ax, Rc += pr.ax, Gc += pg.ax, Bc += pb.ax, Ac += pa.ax, Sc += ps.ax, Tc += pt.ax, Fc += pf.ax,
+				cr += dr, cg += dg, cb += db, ca += da, cs += dsv, ct += dtv, cf += dfv) {
+			if (spanLeft <= 0) {
+				int n = std::min(SPAN, xe - x + 1);
+				float q1 = Qc + pq.ax * n;
+				spanOK = Qc > 1e-9f && q1 > 1e-9f;
+				spanLeft = spanOK ? n : 1;
+				if (spanOK) {
+					float r0 = 1.f / Qc, r1 = 1.f / q1, inv = 1.f / n;
+					cr = Rc * r0; cg = Gc * r0; cb = Bc * r0; ca = Ac * r0; cs = Sc * r0; ct = Tc * r0; cf = Fc * r0;
+					dr = ((Rc + pr.ax * n) * r1 - cr) * inv; dg = ((Gc + pg.ax * n) * r1 - cg) * inv; db = ((Bc + pb.ax * n) * r1 - cb) * inv; da = ((Ac + pa.ax * n) * r1 - ca) * inv;
+					dsv = ((Sc + ps.ax * n) * r1 - cs) * inv; dtv = ((Tc + pt.ax * n) * r1 - ct) * inv; dfv = ((Fc + pf.ax * n) * r1 - cf) * inv;
+				} else { dr = dg = db = da = dsv = dtv = dfv = 0; }
+			}
+			float z = Zc;
 			if (z > 1.f || z < -1.f) continue;
 			if (c.ztest && zrow && z > zrow[x]) continue;
-			float q = pq.ax * px + qr; if (q == 0) continue;
-			float rq = 1.f / q;
+			float q = Qc; if (q == 0) continue;
+			float rq = spanOK ? 1.f : 1.f / q;
 			float r, g, b, al;
 			if (flat) { r = A.r; g = A.g; b = A.b; al = A.a; }
-			else { r = (pr.ax * px + rr) * rq; g = (pg.ax * px + gr) * rq; b = (pb.ax * px + br) * rq; al = (pa.ax * px + ar) * rq; }
+			else if (spanOK) { r = cr; g = cg; b = cb; al = ca; }
+			else { r = Rc * rq; g = Gc * rq; b = Bc * rq; al = Ac * rq; }
 			if (fastWrite) {
 				if (c.zwrite && zrow) zrow[x] = z;
 				int ir = (int)(clamp01(r) * 255.f + 0.5f), ig = (int)(clamp01(g) * 255.f + 0.5f), ib = (int)(clamp01(b) * 255.f + 0.5f);
@@ -117,8 +146,13 @@ void raster(const Ctx& c, const Vtx& A, const Vtx& B, const Vtx& C, bool flat) {
 				continue;
 			}
 			if (c.tex) {
-				float s = (ps.ax * px + sr) * rq, t = (pt.ax * px + tr) * rq;
-				float tx[4]; sampleTex(c, s, t, tx);
+				float s = spanOK ? cs : Sc * rq, t = spanOK ? ct : Tc * rq;
+				float tx[4];
+				if (c.tfilter == 0) {   // nearest sampling inlined (the common case)
+					int ix = wrapIdx(ffloor(s * (float)c.tw), c.tw, c.wrapS), iy = wrapIdx(ffloor(t * (float)c.th), c.th, c.wrapT);
+					u4 tp = c.tex[iy * c.tw + ix];
+					tx[0] = LUT[(tp >> 16) & 255]; tx[1] = LUT[(tp >> 8) & 255]; tx[2] = LUT[tp & 255]; tx[3] = LUT[tp >> 24];
+				} else sampleTex(c, s, t, tx);
 				bool hasA = c.tfmt == 0 || c.tfmt == 2 || c.tfmt == 4;
 				switch (c.tfunc) {
 					case 0: r = tx[0]; g = tx[1]; b = tx[2]; if (hasA) al = tx[3]; break;
@@ -136,7 +170,7 @@ void raster(const Ctx& c, const Vtx& A, const Vtx& B, const Vtx& C, bool flat) {
 				}
 			}
 			if (c.fogMode) {
-				float d = (pf.ax * px + fr) * rq, f;
+				float d = spanOK ? cf : Fc * rq, f;
 				if (c.fogMode == 1) f = (c.fogFar - d) / (c.fogFar - c.fogNear); else f = std::exp(-c.fogDen * d);
 				f = clamp01(f);
 				r = r * f + c.fogR * (1 - f); g = g * f + c.fogG * (1 - f); b = b * f + c.fogB * (1 - f);
@@ -171,11 +205,99 @@ Vtx lerpV(const Vtx& a, const Vtx& b, float t) {
 	return o;
 }
 
+// ---- deferred, multi-threaded rasterisation -----------------------------------------------------------------------------------
+// Triangles of one draw call are collected and then rasterised in horizontal bands by several threads. Every band sees the
+// triangles in the original order, so the result is identical to the sequential renderer.
+struct Job { Vtx a, b, c; bool flat; int y0, y1, ci, cull, wind; };   // cull/wind: the polygon mode read from ip[] at emit time   // ci: index of the render state (Ctx) this triangle was drawn with
+std::vector<Job>& jobs() { static thread_local std::vector<Job> j; return j; }
+std::vector<Ctx>& ctxs() { static thread_local std::vector<Ctx> v; return v; }
+bool& deferring() { static thread_local bool d = false; return d; }
+
+void emit(const Ctx& c, const Vtx& A, const Vtx& B, const Vtx& C, bool flat) {
+	if (!deferring()) { raster(c, A, B, C, flat); return; }
+	auto& cs = ctxs();
+	if (cs.empty() || memcmp(&cs.back(), &c, sizeof(Ctx)) != 0) cs.push_back(c);
+	Job j{A, B, C, flat, 0, 0, (int)cs.size() - 1, c.ip[10], c.ip[11]};
+	const Vtx* v[3] = {&A, &B, &C};
+	float lo = 1e30f, hi = -1e30f;
+	for (int i = 0; i < 3; i++) { float y = c.vy + (0.5f - v[i]->y / v[i]->w * 0.5f) * c.vh; lo = std::min(lo, y); hi = std::max(hi, y); }
+	if (!std::isfinite(lo) || !std::isfinite(hi)) { j.y0 = c.cy0; j.y1 = c.cy1; }
+	else { j.y0 = (int)std::max<float>(c.cy0, std::floor(lo) - 1); j.y1 = (int)std::min<float>(c.cy1, std::ceil(hi) + 2); }
+	if (j.y0 < j.y1) jobs().push_back(j);
+}
+
+struct Pool {
+	std::vector<std::thread> th;
+	std::mutex m; std::condition_variable cv, cvDone;
+	std::function<void()> task; int gen = 0, running = 0; bool quit = false;
+	Pool() {
+		unsigned n = std::thread::hardware_concurrency();
+		n = n < 2 || getenv("J2ME_NOPAR") ? 1 : n > 6 ? 6 : n;
+		for (unsigned i = 1; i < n; i++) th.emplace_back([this] { loop(); });
+	}
+	int size() const { return (int)th.size() + 1; }
+	void loop() {
+		int seen = 0;
+		for (;;) {
+			std::function<void()> t;
+			{ std::unique_lock<std::mutex> l(m); cv.wait(l, [&] { return quit || gen != seen; }); if (quit) return; seen = gen; t = task; }
+			t();
+			{ std::lock_guard<std::mutex> l(m); running--; if (running == 0) cvDone.notify_all(); }
+		}
+	}
+	void run(const std::function<void()>& t) {   // runs t on every thread (the caller included) and waits
+		{ std::lock_guard<std::mutex> l(m); task = t; running = (int)th.size(); gen++; }
+		cv.notify_all();
+		t();
+		std::unique_lock<std::mutex> l(m);
+		cvDone.wait(l, [&] { return running == 0; });
+	}
+};
+Pool& pool() { static Pool* p = new Pool(); return *p; }
+
+inline void runJob(const Ctx& base, const Job& j, int by0, int by1) {
+	Ctx cb = base;
+	int ipl[16] = {0}; ipl[10] = j.cull; ipl[11] = j.wind; cb.ip = ipl;
+	cb.cy0 = std::max(cb.cy0, by0); cb.cy1 = std::min(cb.cy1, by1);
+	if (cb.cy0 < cb.cy1) raster(cb, j.a, j.b, j.c, j.flat);
+}
+
+void flushJobs(const Ctx& c) {
+	auto& js = jobs();
+	size_t n = js.size();
+	if (!n) return;
+	long area = (long)(c.cx1 - c.cx0) * (c.cy1 - c.cy0);
+	Pool& P = pool();
+	auto& cs = ctxs();
+	if (P.size() < 2 || area < 100000 || n < 6) { for (auto& j : js) runJob(cs[j.ci], j, c.cy0, c.cy1); js.clear(); cs.clear(); return; }
+	const int BAND = 24;
+	int rows = c.cy1 - c.cy0, nb = (rows + BAND - 1) / BAND;
+	std::atomic<int> next{0};
+	P.run([&] {
+		for (;;) {
+			int b = next.fetch_add(1);
+			if (b >= nb) break;
+			int by0 = c.cy0 + b * BAND, by1 = std::min(c.cy1, by0 + BAND);
+			for (auto& j : js) {
+				if (j.y1 <= by0 || j.y0 >= by1) continue;
+				runJob(cs[j.ci], j, by0, by1);
+			}
+		}
+	});
+	js.clear(); cs.clear();
+}
+
+struct Defer {
+	const Ctx& c;
+	explicit Defer(const Ctx& cc) : c(cc) { jobs().clear(); ctxs().clear(); deferring() = true; }
+	~Defer() { deferring() = false; flushJobs(c); }
+};
+
 void drawTri(const Ctx& c, const Vtx& A, const Vtx& B, const Vtx& C, bool flat) {
 	const Vtx* in[3] = {&A, &B, &C};
 	float d[3]; int nout = 0;
 	for (int i = 0; i < 3; i++) { d[i] = in[i]->z + in[i]->w; if (d[i] < 1e-6f || in[i]->w < 1e-6f) nout++; }
-	if (nout == 0) { raster(c, A, B, C, flat); return; }
+	if (nout == 0) { emit(c, A, B, C, flat); return; }
 	if (nout == 3) return;
 	Vtx poly[4]; int n = 0;
 	for (int i = 0; i < 3; i++) {
@@ -189,7 +311,7 @@ void drawTri(const Ctx& c, const Vtx& A, const Vtx& B, const Vtx& C, bool flat) 
 			poly[n++] = lerpV(p, q, t);
 		}
 	}
-	for (int i = 1; i + 1 < n; i++) raster(c, poly[0], poly[i], poly[i + 1], flat);
+	for (int i = 1; i + 1 < n; i++) emit(c, poly[0], poly[i], poly[i + 1], flat);
 }
 
 inline float vlen(float x, float y, float z) { return std::sqrt(x * x + y * y + z * z); }
@@ -215,6 +337,21 @@ void registerM3gNatives(VM& vm) {
 		} })
 	// up0(small, sw, sh, real, rw, rh, div, x0,y0,x1,y1): replicate the reduced buffer into the real image over rect (real coords)
 	NAT("javax/microedition/m3g/Graphics3D.up0([III[IIIIIIII)V", {
+		const u4* sm = (const u4*)vm.arrData(a[0]); int sw = (int)a[1], sh = (int)a[2]; u4* real = (u4*)vm.arrData(a[3]);
+		int rw = (int)a[4], rh = (int)a[5], dv = (int)a[6], x0 = std::max(0, (int)a[7]), y0 = std::max(0, (int)a[8]), x1 = std::min(rw, (int)a[9]), y1 = std::min(rh, (int)a[10]);
+		for (int y = y0; y < y1; y++) {
+			const u4* srow = sm + std::min(sh - 1, y / dv) * sw; u4* drow = real + y * rw;
+			for (int x = x0; x < x1; x++) drow[x] = srow[std::min(sw - 1, x / dv)];
+		} })
+	NAT("com/mascotcapsule/micro3d/v3/Rast.down0([III[IIIIIIII)V", {
+		const u4* real = (const u4*)vm.arrData(a[0]); int rw = (int)a[1], rh = (int)a[2]; u4* sm = (u4*)vm.arrData(a[3]);
+		int sw = (int)a[4], sh = (int)a[5], dv = (int)a[6], x0 = (int)a[7], y0 = (int)a[8], x1 = (int)a[9], y1 = (int)a[10];
+		for (int y = std::max(0, y0 / dv); y < std::min(sh, (y1 + dv - 1) / dv); y++) {
+			int ry = std::min(rh - 1, y * dv + dv / 2);
+			for (int x = std::max(0, x0 / dv); x < std::min(sw, (x1 + dv - 1) / dv); x++) sm[y * sw + x] = real[ry * rw + std::min(rw - 1, x * dv + dv / 2)];
+		} })
+	// up0(small, sw, sh, real, rw, rh, div, x0,y0,x1,y1): replicate the reduced buffer into the real image over rect (real coords)
+	NAT("com/mascotcapsule/micro3d/v3/Rast.up0([III[IIIIIIII)V", {
 		const u4* sm = (const u4*)vm.arrData(a[0]); int sw = (int)a[1], sh = (int)a[2]; u4* real = (u4*)vm.arrData(a[3]);
 		int rw = (int)a[4], rh = (int)a[5], dv = (int)a[6], x0 = std::max(0, (int)a[7]), y0 = std::max(0, (int)a[8]), x1 = std::min(rw, (int)a[9]), y1 = std::min(rh, (int)a[10]);
 		for (int y = y0; y < y1; y++) {
@@ -309,6 +446,7 @@ void registerM3gNatives(VM& vm) {
 				if (vm.arrLen(tref) < c.tw * c.th || c.tw <= 0 || c.th <= 0) c.tex = nullptr; }
 		}
 		if (c.cx0 >= c.cx1 || c.cy0 >= c.cy1 || nV <= 0) return;
+		Defer deferGuard(c);
 		int pk = ip[25], pc = ip[26], nk = ip[27], ck = ip[28], cc = ip[29], tk = ip[30], tc = ip[31];
 		const u1* pos = va[0] ? vm.arrData(va[0]) : nullptr; const u1* nor = va[1] ? vm.arrData(va[1]) : nullptr;
 		const u1* col = va[2] ? vm.arrData(va[2]) : nullptr; const u1* tex = va[3] ? vm.arrData(va[3]) : nullptr;
@@ -434,6 +572,7 @@ void registerM3gNatives(VM& vm) {
 		if (c.cx0 >= c.cx1 || c.cy0 >= c.cy1 || nv <= 0) return;
 		int pass = ip[6], lit = ip[7], toon = ip[8], pattern = ip[13], semi = ip[14];
 		int ipc[16] = {0}; ipc[11] = 1; c.ip = ipc;
+		Defer deferGuard(c);
 		c.ztest = c.zb ? 1 : 0; c.zwrite = pass == 0; c.cmask = 0xF; c.tfmt = 4; c.tfunc = 1; c.wrapS = c.wrapT = 1; c.tfilter = 0;
 		float persp = fp[12], sxs = fp[13], sys = fp[14], cxs = fp[15], cys = fp[16], nr = fp[17], fr = fp[18];
 		float lx = fp[19], ly = fp[20], lz = fp[21], dI = fp[22], aI = fp[23];

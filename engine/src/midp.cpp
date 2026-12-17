@@ -144,20 +144,38 @@ void registerMidpNatives(VM& vm) {
 		int dw = (tr & 4) ? h : w, dh = (tr & 4) ? w : h;
 		i8 sstride = (i8)sw * ss; i4 slen = vm.arrLen(a[6]);
 		int X0 = std::max(c.x0, dx * ds), Y0 = std::max(c.y0, dy * ds), X1 = std::min(c.x1, (dx + dw) * ds), Y1 = std::min(c.y1, (dy + dh) * ds);
-		bool fi = tr == 2 || tr == 3 || tr == 6 || tr == 7, fj = tr == 1 || tr == 3 || tr == 5 || tr == 7, sw2 = (tr & 4) != 0;
+		if (X1 <= X0 || Y1 <= Y0) return;
+		bool fi = tr == 2 || tr == 3 || tr == 6 || tr == 7, fj = tr == 1 || tr == 3 || tr == 5 || tr == 7, swp = (tr & 4) != 0;
+		// The source index separates into a part that depends only on X and a part that depends only on Y: idx = ax[X] + by[Y].
+		static thread_local std::vector<i8> ax, by;
+		ax.resize(X1 - X0); by.resize(Y1 - Y0);
+		auto srcCol = [&](int pos, int fpos, bool flip, int span) -> i8 { int i = pos; int f = fpos; if (flip) { i = span - 1 - i; f = ds - 1 - f; } return (i8)(sx + i) * ss + (i8)f * ss / ds; };
+		auto srcRow = [&](int pos, int fpos, bool flip, int span) -> i8 { int i = pos; int f = fpos; if (flip) { i = span - 1 - i; f = ds - 1 - f; } return ((i8)(sy + i) * ss + (i8)f * ss / ds) * sstride; };
+		bool ok = true;
+		for (int X = X0; X < X1; X++) {
+			int off = X - dx * ds, u = off / ds, fu = off % ds;
+			ax[X - X0] = swp ? srcRow(u, fu, fj, h) : srcCol(u, fu, fi, w);
+		}
 		for (int Y = Y0; Y < Y1; Y++) {
-			int v = (Y - dy * ds) / ds, fv = (Y - dy * ds) % ds;
+			int off = Y - dy * ds, v = off / ds, fv = off % ds;
+			by[Y - Y0] = swp ? srcCol(v, fv, fi, w) : srcRow(v, fv, fj, h);
+		}
+		// every index must stay inside the source array (checked on the extremes, which is enough because both parts are monotonic up to the flip)
+		i8 mnA = ax[0], mxA = ax[0], mnB = by[0], mxB = by[0];
+		for (size_t q = 1; q < ax.size(); q++) { mnA = std::min(mnA, ax[q]); mxA = std::max(mxA, ax[q]); }
+		for (size_t q = 1; q < by.size(); q++) { mnB = std::min(mnB, by[q]); mxB = std::max(mxB, by[q]); }
+		if (mnA + mnB < 0 || mxA + mxB >= slen) ok = false;
+		for (int Y = Y0; Y < Y1; Y++) {
 			u4* drow = p + (size_t)Y * pw;
-			for (int X = X0; X < X1; X++) {
-				int u = (X - dx * ds) / ds, fu = (X - dx * ds) % ds;
-				int i, j, fi_, fj_;
-				if (!sw2) { i = u; j = v; fi_ = fu; fj_ = fv; } else { i = v; j = u; fi_ = fv; fj_ = fu; }
-				if (fi) { i = w - 1 - i; fi_ = ds - 1 - fi_; }
-				if (fj) { j = h - 1 - j; fj_ = ds - 1 - fj_; }
-				i8 col = (i8)(sx + i) * ss + (i8)fi_ * ss / ds, row = (i8)(sy + j) * ss + (i8)fj_ * ss / ds;
-				i8 idx = row * sstride + col;
-				if (idx < 0 || idx >= slen) continue;
-				blend(&drow[X], sp[idx]);
+			i8 b = by[Y - Y0];
+			if (ok) {
+				for (int X = X0; X < X1; X++) {
+					u4 sp1 = sp[ax[X - X0] + b];
+					u4 al = sp1 >> 24;
+					if (al == 255) drow[X] = sp1; else if (al) blend(&drow[X], sp1);
+				}
+			} else {
+				for (int X = X0; X < X1; X++) { i8 idx = ax[X - X0] + b; if (idx < 0 || idx >= slen) continue; blend(&drow[X], sp[idx]); }
 			}
 		} })
 	NAT("javax/microedition/lcdui/Graphics.rgbS0([IIIIII[IIIIIIIII)V", {

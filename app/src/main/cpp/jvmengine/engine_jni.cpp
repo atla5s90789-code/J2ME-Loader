@@ -20,7 +20,7 @@ using namespace jvm;
 
 namespace {
 
-static std::atomic<int> g_render3d{1};
+static std::atomic<int> g_render3d{0};
 static std::atomic<int> g_hd{1};
 struct Engine {
 	VM vm;
@@ -566,7 +566,7 @@ FN(jboolean, nRewindPop)(JNIEnv* env, jclass, jlong h, jint steps) {
 	return r;
 }
 FN(void, nSetHd)(JNIEnv*, jclass, jint d) { g_hd = d < 1 ? 1 : d > 4 ? 4 : d; }
-FN(void, nSetRender3d)(JNIEnv*, jclass, jint d) { g_render3d = d < 1 ? 1 : d > 4 ? 4 : d; }
+FN(void, nSetRender3d)(JNIEnv*, jclass, jint d) { g_render3d = d < 0 ? 0 : d > 4 ? 4 : d; }
 FN(jint, nRewindSize)(JNIEnv*, jclass, jlong h) { Engine* e = (Engine*)(intptr_t)h; return e ? e->rewind.size() : 0; }
 FN(void, nDestroy)(JNIEnv* env, jclass, jlong h) {
 	Engine* e = (Engine*)(intptr_t)h; if (!e) return;

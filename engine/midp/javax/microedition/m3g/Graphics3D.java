@@ -37,6 +37,7 @@ public final class Graphics3D {
 		} else throw new IllegalArgumentException();
 		int d = 1;
 		try { String v = System.getProperty("engine.render3d"); if (v != null) d = Integer.parseInt(v); } catch (Exception e) { d = 1; }
+		if (d == 0) d = hd >= 3 ? 2 : 1;   // automatic: 3x HD draws 3D at 1.5x
 		if (d < 1) d = 1;
 		div = d; rpix = rp; rw = w; rh = h; ox = tx0; oy = ty0; clip = cl;
 		if (d > 1) {

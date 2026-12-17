@@ -56,6 +56,7 @@ public class Graphics3D {
 	private Graphics graphics;
 	private int[] pix, clip; private int pw, ph, gtx, gty, hd = 1;   // hd: HD factor of the bound surface (positions in command lists stay logical)
 	private float[] zb;
+	private int div = 1, rw, rh, sw, sh; private int[] rpix, spix; private float hdf = 1f;   // div > 1: 3D is drawn into a smaller buffer (engine.render3d) and enlarged on release
 	private boolean bound;
 	private final Vector queue = new Vector();
 	private final Object[] texA = new Object[16], texO = new Object[16];
@@ -82,6 +83,19 @@ public class Graphics3D {
 		if (g == null) throw new NullPointerException("Argument 'Graphics' is NULL");
 		if (bound) throw new IllegalStateException("Target already bound");
 		graphics = g; pix = g._pix(); pw = g._pw(); ph = g._ph(); gtx = g._tx(); gty = g._ty(); clip = g._clip(); hd = g._scale();
+		div = 1;
+		try { String v = System.getProperty("engine.render3d"); if (v != null) div = Integer.parseInt(v); } catch (Exception e) { div = 1; }
+		if (div == 0) div = hd >= 3 ? 2 : 1;   // automatic: 3x HD draws 3D at 1.5x
+		if (div < 1 || div > 4) div = 1;
+		hdf = hd;
+		if (div > 1) {
+			rpix = pix; rw = pw; rh = ph;
+			sw = (rw + div - 1) / div; sh = (rh + div - 1) / div;
+			if (spix == null || spix.length != sw * sh) spix = new int[sw * sh];
+			Rast.down0(rpix, rw, rh, spix, sw, sh, div, 0, 0, rw, rh);   // the picture drawn so far is the background of the 3D scene
+			pix = spix; pw = sw; ph = sh; gtx = gtx / div; gty = gty / div; hdf = (float) hd / div;
+			clip = new int[] {clip[0] / div, clip[1] / div, Math.min(sw, (clip[2] + div - 1) / div), Math.min(sh, (clip[3] + div - 1) / div)};
+		}
 		if (zb == null || zb.length != pw * ph) zb = new float[pw * ph];
 		Rast.clearZ0(zb, 0, zb.length);
 		queue.removeAllElements();
@@ -92,8 +106,14 @@ public class Graphics3D {
 
 	public final synchronized void release(Graphics g) {
 		if (g == null) throw new NullPointerException("Argument 'Graphics' is NULL");
-		if (bound) { flushQueue(); }
-		bound = false; graphics = null; pix = null;
+		if (bound) {
+			flushQueue();
+			if (div > 1) {
+				Rast.up0(spix, sw, sh, rpix, rw, rh, div, clip[0] * div, clip[1] * div, clip[2] * div, clip[3] * div);
+				rpix = null;
+			}
+		}
+		bound = false; graphics = null; pix = null; div = 1;
 	}
 
 	private void check() { if (!bound) throw new IllegalStateException("No target is bound"); }
@@ -138,7 +158,7 @@ public class Graphics3D {
 		fp[0] = a.m00 / 4096f; fp[1] = a.m01 / 4096f; fp[2] = a.m02 / 4096f; fp[3] = a.m03;
 		fp[4] = a.m10 / 4096f; fp[5] = a.m11 / 4096f; fp[6] = a.m12 / 4096f; fp[7] = a.m13;
 		fp[8] = a.m20 / 4096f; fp[9] = a.m21 / 4096f; fp[10] = a.m22 / 4096f; fp[11] = a.m23;
-		fp[15] = v.cx * hd + gtx; fp[16] = v.cy * hd + gty;
+		fp[15] = v.cx * hdf + gtx; fp[16] = v.cy * hdf + gty;
 		switch (v.proj) {
 			case COMMAND_PARALLEL_SIZE:
 				fp[12] = 0; fp[13] = v.pw > 0 ? (float) pw / v.pw : 1f; fp[14] = v.ph > 0 ? (float) ph / v.ph : 1f; break;
@@ -152,7 +172,7 @@ public class Graphics3D {
 				fp[12] = 1; fp[17] = v.near; fp[18] = v.far;
 				fp[13] = v.pw != 0 ? pw * (float) v.near * 4096f / v.pw : 1f; fp[14] = v.ph != 0 ? ph * (float) v.near * 4096f / v.ph : fp[13]; break;   // width/height are 20.12 fixed point
 			default:
-				fp[12] = 0; fp[13] = v.sx / 4096f * hd; fp[14] = v.sy / 4096f * hd; break;
+				fp[12] = 0; fp[13] = v.sx / 4096f * hdf; fp[14] = v.sy / 4096f * hdf; break;
 		}
 		if (fp[12] != 0 && !(fp[18] > fp[17])) { fp[17] = 1; fp[18] = 32767; }
 		float lx = -v.lx, ly = -v.ly, lz = -v.lz;

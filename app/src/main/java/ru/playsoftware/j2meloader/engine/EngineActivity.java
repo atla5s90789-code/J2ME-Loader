@@ -633,6 +633,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		speed = s.speed; autoBudget = s.budget == 0; if (!autoBudget) budgetMs = s.budget;
 		rewindOn = s.rewind != 0; cpuMode = s.cpu;
 		NativeEngine.nSetRender3d(s.render3d);
+		NativeEngine.nSetTextFit(s.textFit);
 		NativeEngine.nSetHd(s.hd);
 		controls.setScaleMode(s.scale);
 		applyShader(s);

@@ -149,9 +149,41 @@ public class Graphics {
 		String tt = tr0(off == 0 && len == s.length() ? s : s.substring(off, off + len), true);
 		if (tt != null) { s = tt; off = 0; len = tt.length(); }
 		int w = font.rawWidth(s, off, len);
+		if (len == 1 && fitMode() != 0 && (anchor & (HCENTER | RIGHT)) == 0) x = fitChar(s.charAt(off), x, y, w);
+		else fcHave = false;
 		x = alignX(x, w, anchor); y = alignY(y, font.getHeight(), anchor, font.getBaselinePosition());
 		text0(pix, pw, x0(), y0(), x1(), y1(), color, s, off, len, (x + tx) * this.s, (y + ty) * this.s, font.px * this.s, font.isBold() ? 1 : 0);
 	}
+	// --- text fitting: games that draw one character per fixed-width cell (typical for CJK games) leave gaps between
+	// translated Latin letters ("A k u"); consecutive single characters on one line are re-spaced by their real widths.
+	private static int fitMode = -1;
+	private boolean fcHave;
+	private int fcX, fcY, fcNX, fcW, fcCh, fcStep;
+
+	private static int fitMode() {
+		if (fitMode < 0) {
+			int m = 1;
+			try { String v = System.getProperty("engine.textfit"); if (v != null) m = Integer.parseInt(v.trim()); } catch (Throwable t) { }
+			fitMode = m < 0 || m > 2 ? 1 : m;
+		}
+		return fitMode;
+	}
+
+	private int fitChar(char c, int x, int y, int w) {
+		int nx = x;
+		if (fcHave && y == fcY && x > fcX && x - fcX <= 96) {
+			int d = x - fcX, step = fcStep > 0 ? fcStep : d;
+			if (d % step == 0 && d / step <= 4) {
+				int k = d / step;
+				boolean wide = fitMode == 2 ? step > fcW : step * 10 >= fcW * 14 + 20;   // the cell is clearly wider than the letter
+				nx = fcCh < 0x2E00 && wide ? fcNX + fcW + (k - 1) * Math.max(1, font.charWidth(' ')) : fcNX + d;
+				fcStep = step;
+			} else fcStep = 0;
+		} else fcStep = 0;
+		fcHave = true; fcX = x; fcY = y; fcNX = nx; fcW = w; fcCh = c;
+		return nx;
+	}
+
 	public void drawChar(char c, int x, int y, int anchor) { drawString(String.valueOf(c), x, y, anchor); }
 	public void drawChars(char[] d, int off, int len, int x, int y, int anchor) { drawString(new String(d, off, len), x, y, anchor); }
 	public void copyArea(int sx, int sy, int w, int h, int dx, int dy, int anchor) {

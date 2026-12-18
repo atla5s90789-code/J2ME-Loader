@@ -39,6 +39,7 @@ public final class NativeEngine {
 
 	public static native int nRewindSize(long h);
 	public static native void nSetRender3d(int div);
+	public static native void nSetTextFit(int mode);
 	public static native void nSetHd(int hd);
 
 	public static native int nMemFirst(long h, int size, boolean unknown, int value);

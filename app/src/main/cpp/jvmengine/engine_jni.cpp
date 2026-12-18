@@ -21,6 +21,7 @@ using namespace jvm;
 namespace {
 
 static std::atomic<int> g_render3d{0};
+static std::atomic<int> g_textfit{1};
 static std::atomic<int> g_hd{1};
 struct Engine {
 	VM vm;
@@ -218,6 +219,7 @@ FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmid
 	vm.host.getProperty = [e](const std::string& k, bool& f) -> std::string {
 		f = true;
 		if (k == "engine.render3d") return std::to_string(g_render3d.load());
+		if (k == "engine.textfit") return std::to_string(g_textfit.load());
 		if (k.compare(0, 4, "app:") == 0) {
 			std::string key = k.substr(4) + ": ", m = "\n" + e->manifest;
 			size_t p = m.find("\n" + key);
@@ -566,6 +568,7 @@ FN(jboolean, nRewindPop)(JNIEnv* env, jclass, jlong h, jint steps) {
 	return r;
 }
 FN(void, nSetHd)(JNIEnv*, jclass, jint d) { g_hd = d < 1 ? 1 : d > 4 ? 4 : d; }
+FN(void, nSetTextFit)(JNIEnv*, jclass, jint d) { g_textfit = d < 0 ? 0 : d > 2 ? 2 : d; }
 FN(void, nSetRender3d)(JNIEnv*, jclass, jint d) { g_render3d = d < 0 ? 0 : d > 4 ? 4 : d; }
 FN(jint, nRewindSize)(JNIEnv*, jclass, jlong h) { Engine* e = (Engine*)(intptr_t)h; return e ? e->rewind.size() : 0; }
 FN(void, nDestroy)(JNIEnv* env, jclass, jlong h) {

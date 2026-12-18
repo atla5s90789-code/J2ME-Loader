@@ -94,6 +94,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 			@Override public Object frameLock() { return frameLock; }
 			@Override public android.graphics.Bitmap frame() { return frameBmp; }
 			@Override public RectF screenRect() { return controls.getScreenRect(); }
+			@Override public android.graphics.Bitmap backdrop() { return backdropBmp(); }
 			@Override public void onShaderError(String m) { runOnUiThread(() -> shaderFailed(m)); }
 		});
 		glView = new ru.playsoftware.j2meloader.engine.gl.GlShaderView(this, glRenderer);
@@ -412,6 +413,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		if (c == null) return;
 		try {
 			c.drawColor(Color.BLACK);
+			android.graphics.Bitmap bd = backdropBmp();
+			if (bd != null) c.drawBitmap(bd, 0, 0, null);
 			synchronized (frameLock) {
 				if (frameBmp != null) {
 					RectF dst = controls.getScreenRect();
@@ -677,6 +680,55 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		}, "ShaderLoad").start();
 	}
 
+	private volatile android.graphics.Bitmap skinBmp;
+	private volatile boolean skinBuilding;
+	private volatile String skinKey = "";
+
+	/** Backdrop picture for the current settings and surface size (built in the background; null until ready or when off). */
+	private android.graphics.Bitmap backdropBmp() {
+		EngineSettings st = settings;
+		if (st == null || st.skin == 0) { skinBmp = null; skinKey = ""; return null; }
+		final int W = surface.getWidth(), H = surface.getHeight();
+		if (W <= 0 || H <= 0) return skinBmp;
+		final String key = st.skin + "|" + st.skinImg + "|" + W + "x" + H;
+		if (!key.equals(skinKey) && !skinBuilding) {
+			skinBuilding = true;
+			final int mode = st.skin; final String img = st.skinImg;
+			new Thread(() -> {
+				int dv = mode == 1 ? 2 : 1;
+				android.graphics.Bitmap b = GameSkin.build(new File(appPath, "res.jar"), img, mode, W / dv, H / dv);
+				if (b != null && dv != 1) { android.graphics.Bitmap big = android.graphics.Bitmap.createScaledBitmap(b, W, H, true); if (big != b) b.recycle(); b = big; }
+				skinBmp = b; skinKey = key; skinBuilding = false;
+				requestDraw();
+			}, "GameSkin").start();
+		}
+		return skinBmp;
+	}
+
+	/** Lets the user choose which image of the game is used as the backdrop. */
+	private void showSkinPicker() {
+		paused = true;
+		final java.util.List<GameSkin.Cand> list = GameSkin.candidates(new File(appPath, "res.jar"));
+		if (list.isEmpty()) {
+			EngineTheme.builder(this).setTitle("Latar game").setMessage("Tidak ada gambar yang cocok di dalam game ini.").setPositiveButton("OK", (d, w) -> paused = false).setOnCancelListener(d -> paused = false).show();
+			return;
+		}
+		String[] names = new String[list.size() + 1];
+		names[0] = "Otomatis (pilihan terbaik)";
+		for (int i = 0; i < list.size(); i++) names[i + 1] = list.get(i).toString();
+		EngineTheme.builder(this).setTitle("Pilih gambar latar (" + list.size() + " gambar)")
+				.setItems(names, (d, which) -> {
+					settings.skinImg = which == 0 ? "" : list.get(which - 1).name;
+					if (settings.skin == 0) settings.skin = 1;
+					settings.save();
+					skinKey = "";
+					paused = false;
+					requestDraw();
+				})
+				.setNeutralButton("Matikan latar", (d, w) -> { settings.skin = 0; settings.save(); skinBmp = null; skinKey = ""; paused = false; requestDraw(); })
+				.setNegativeButton("Batal", (d, w) -> paused = false).setOnCancelListener(d -> paused = false).show();
+	}
+
 	private void loadEnginePrefs() {
 		settings = new EngineSettings(this, appPath);
 		gameW = settings.w; gameH = settings.h;
@@ -760,7 +812,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		paused = true;
 		String[] items = {"Save state", "Load state", "Rewind 5 s", "Rewind 15 s",
 				"Speed: " + speed + "x (tap = next, 0.5x-4x)", "Pengaturan layar & interpreter", "Live log", "Edit tombol",
-				"Pencarian memori (cheat)", "Tema warna", "Editor teks (dump/terjemah)", "Cheat bawaan game", "Exit"};
+				"Pencarian memori (cheat)", "Tema warna", "Editor teks (dump/terjemah)", "Cheat bawaan game", "Latar gambar game", "Exit"};
 		EngineTheme.builder(this)
 				.setTitle(title != null ? title : "J2ME engine")
 				.setItems(items, (d, which) -> {
@@ -777,7 +829,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 						case 9: pickTheme(); return;
 						case 10: harvestText(); ru.playsoftware.j2meloader.engine.text.TextEditorActivity.detectedCols = NativeEngine.nDetectedCols(handle); ru.playsoftware.j2meloader.engine.text.TextEditorActivity.start(this, appPath, title); return;
 						case 11: showBuiltinCheats(); return;
-						case 12: finish(); break;
+						case 12: showSkinPicker(); return;
+						case 13: finish(); break;
 						default: break;
 					}
 					paused = false;

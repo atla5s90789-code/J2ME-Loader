@@ -35,6 +35,8 @@ public final class GlShaderRenderer implements GLSurfaceView.Renderer {
 		/** Latest game frame (read while holding frameLock). */
 		Bitmap frame();
 		RectF screenRect();
+		/** Picture drawn behind the game screen, or null. */
+		Bitmap backdrop();
 		void onShaderError(String message);
 	}
 
@@ -117,6 +119,7 @@ public final class GlShaderRenderer implements GLSurfaceView.Renderer {
 		floatRenderable = es3 && ext != null && (ext.contains("GL_EXT_color_buffer_float") || ext.contains("GL_EXT_color_buffer_half_float"));
 		passes.clear();
 		userTex.clear();
+		bdProg = 0; bdTex = 0; bdBmp = null;   // the old GL context is gone
 		hist = new Tex[1];
 		lastGen = -1;
 		chain = null;
@@ -179,6 +182,7 @@ public final class GlShaderRenderer implements GLSurfaceView.Renderer {
 		GLES20.glDisable(GLES20.GL_SCISSOR_TEST);
 		GLES20.glClearColor(0f, 0f, 0f, 1f);
 		GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+		try { drawBackdrop(); } catch (Throwable t) { Log.e(TAG, "backdrop", t); }
 		if (chain == null || passes.isEmpty() || failed) return;
 		if (!uploadFrame()) return;
 		try {
@@ -188,6 +192,44 @@ public final class GlShaderRenderer implements GLSurfaceView.Renderer {
 			failed = true;
 			host.onShaderError(String.valueOf(t.getMessage()));
 		}
+	}
+
+	private int bdTex, bdProg, bdLoc;
+	private Bitmap bdBmp;
+	private final FloatBuffer bdQuad = (FloatBuffer) ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer().put(new float[] {-1, -1, 1, -1, -1, 1, 1, 1}).position(0);
+
+	private void drawBackdrop() {
+		Bitmap b = host.backdrop();
+		if (b == null || b.isRecycled()) return;
+		if (bdProg == 0) {
+			int vs = GLES20.glCreateShader(GLES20.GL_VERTEX_SHADER), fs = GLES20.glCreateShader(GLES20.GL_FRAGMENT_SHADER);
+			GLES20.glShaderSource(vs, "attribute vec2 p;varying vec2 t;void main(){t=vec2(p.x*0.5+0.5,0.5-p.y*0.5);gl_Position=vec4(p,0.0,1.0);}");
+			GLES20.glShaderSource(fs, "precision mediump float;uniform sampler2D s;varying vec2 t;void main(){gl_FragColor=texture2D(s,t);}");
+			GLES20.glCompileShader(vs); GLES20.glCompileShader(fs);
+			bdProg = GLES20.glCreateProgram();
+			GLES20.glAttachShader(bdProg, vs); GLES20.glAttachShader(bdProg, fs);
+			GLES20.glBindAttribLocation(bdProg, 0, "p");
+			GLES20.glLinkProgram(bdProg);
+		}
+		if (b != bdBmp) {
+			if (bdTex == 0) { int[] id = new int[1]; GLES20.glGenTextures(1, id, 0); bdTex = id[0]; }
+			GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bdTex);
+			GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+			GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+			GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+			GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+			GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b, 0);
+			bdBmp = b;
+		}
+		GLES20.glUseProgram(bdProg);
+		GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+		GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bdTex);
+		GLES20.glUniform1i(GLES20.glGetUniformLocation(bdProg, "s"), 0);
+		GLES20.glEnableVertexAttribArray(0);
+		GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, bdQuad);
+		GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+		GLES20.glDisableVertexAttribArray(0);
+		GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
 	}
 
 	private boolean uploadFrame() {

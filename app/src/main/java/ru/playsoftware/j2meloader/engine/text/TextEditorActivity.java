@@ -31,6 +31,8 @@ import ru.playsoftware.j2meloader.engine.EngineTheme;
 
 /** Edit the texts the game showed: search, translate one by one, export/import a TSV file and build a new JAR. */
 public class TextEditorActivity extends Activity {
+	/** Row width the running game was seen to cut its text at (0 = not seen). */
+	public static int detectedCols;
 	public static final String EXTRA_APP = "app_path", EXTRA_TITLE = "title";
 	private static final int REQ_EXPORT = 1, REQ_IMPORT = 2, REQ_JAR = 3;
 
@@ -186,7 +188,8 @@ public class TextEditorActivity extends Activity {
 		EditText model = field(l, "Nama model Gemini (isi sesuai akunmu)", cfg.model);
 		EditText email = field(l, "Email (opsional, menaikkan batas harian MyMemory)", cfg.email);
 		EditText hint = field(l, "Petunjuk tambahan untuk AI (opsional, mis. gaya bahasa)", cfg.hint);
-		EditText wcols = field(l, "Lebar baris game (jumlah huruf per baris; 0 = tidak diatur). Isi bila game memotong teks tiap N huruf, mis. 10: teks disusun per kata dan diisi spasi supaya kata tidak putus", cfg.wrapCols > 0 ? String.valueOf(cfg.wrapCols) : "0");
+		EditText wcols = field(l, "Lebar baris game (jumlah huruf per baris; 0 = tidak diatur). Isi bila game memotong teks tiap N huruf, mis. 10: teks disusun per kata dan diisi spasi supaya kata tidak putus", cfg.wrapCols > 0 ? String.valueOf(cfg.wrapCols) : detectedCols > 0 ? String.valueOf(detectedCols) : "0");
+		if (detectedCols > 0) ((TextView) wcols.getTag()).setText("Lebar baris game - TERDETEKSI dari game: " + detectedCols + " huruf per baris (0 = tidak diatur). Teks disusun per kata dan diisi spasi supaya kata tidak putus di batas baris/halaman");
 		wcols.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
 		CheckBox upper = new CheckBox(this); upper.setText("Pertahankan HURUF BESAR bila asli huruf besar"); upper.setChecked(cfg.keepUpper); l.addView(upper);
 		CheckBox over = new CheckBox(this); over.setText("Timpa terjemahan yang sudah ada"); over.setChecked(cfg.overwrite); l.addView(over);

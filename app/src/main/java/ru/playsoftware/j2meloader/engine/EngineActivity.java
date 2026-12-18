@@ -775,7 +775,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 						case 7: startEdit(); return;
 						case 8: showMemory(); return;
 						case 9: pickTheme(); return;
-						case 10: harvestText(); ru.playsoftware.j2meloader.engine.text.TextEditorActivity.start(this, appPath, title); return;
+						case 10: harvestText(); ru.playsoftware.j2meloader.engine.text.TextEditorActivity.detectedCols = NativeEngine.nDetectedCols(handle); ru.playsoftware.j2meloader.engine.text.TextEditorActivity.start(this, appPath, title); return;
 						case 11: showBuiltinCheats(); return;
 						case 12: finish(); break;
 						default: break;

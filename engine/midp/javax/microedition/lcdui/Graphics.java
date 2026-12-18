@@ -207,6 +207,7 @@ public class Graphics {
 	}
 
 	// whole strings (left aligned): rows that the game cut at a fixed number of characters are joined and wrapped again
+	public static int detCols;
 	static int fsN;
 	private static String[] fsS = new String[64];
 	private static int[] fsX = new int[64], fsY = new int[64];
@@ -235,6 +236,9 @@ public class Graphics {
 			while (g < n && X[g] == X[i] && Y[g] > Y[g - 1] && Y[g] - Y[g - 1] <= fh * 2 && (g == i + 1 || Y[g] - Y[g - 1] == Y[i + 1] - Y[i])) g++;
 			int N = 0;
 			for (int k = i; k < g; k++) if (S[k].length() > N) N = S[k].length();
+			int nFull = 0;
+			for (int q = i; q < g; q++) if (S[q].length() == N) nFull++;
+			if (N >= 6 && nFull >= 2 && g - i >= 2) detCols = N;   // seen: a text block cut every N characters
 			int k = i;
 			while (k < g) {
 				int e = k + 1;

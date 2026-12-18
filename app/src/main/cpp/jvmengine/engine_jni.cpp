@@ -41,6 +41,7 @@ struct Engine {
 	// memory search
 	int msize = 4; std::vector<u4> maddr; std::vector<i4> mprev;
 	struct Freeze { u4 addr; int size; i4 val; }; std::vector<Freeze> freezes;
+	std::atomic<int> detCols{0};
 	struct Forced { std::string cls, field; i4 val; }; std::vector<Forced> forced; std::mutex forcedMu;   // game flags switched on by the user (built-in cheats)
 	std::unordered_map<u4, Glyph> glyphCache; std::unordered_set<u4> glyphMiss;
 	~Engine() {}
@@ -338,6 +339,12 @@ FN(jint, nFrame)(JNIEnv* env, jclass, jlong h, jint dtMs, jint budgetUs) {
 				if ((fd.access & ACC_STATIC) && fd.name == f.field && !fd.isWide && !fd.isRef) { *vm.staticPtr(fd.slot) = (u4)f.val; break; }
 		}
 	}
+	{
+		auto it = vm.classByName.find("javax/microedition/lcdui/Graphics");
+		if (it != vm.classByName.end() && it->second && vm.classInit[it->second->id] != 0)
+			for (Field& fd : it->second->fields)
+				if ((fd.access & ACC_STATIC) && fd.name == "detCols" && !fd.isWide && !fd.isRef) { e->detCols = (int)*vm.staticPtr(fd.slot); break; }
+	}
 	u4 target = vm.now + (u4)dtMs;
 	while (vm.now < target && !vm.exitRequested) {
 		u4 step = std::min<u4>(8, target - vm.now);
@@ -559,6 +566,7 @@ FN(void, nSetCheats)(JNIEnv* env, jclass, jlong h, jobjectArray cls, jobjectArra
 	std::lock_guard<std::mutex> g(e->forcedMu);
 	e->forced = v;
 }
+FN(jint, nDetectedCols)(JNIEnv*, jclass, jlong h) { Engine* e = (Engine*)(intptr_t)h; return e ? e->detCols.load() : 0; }
 FN(jint, nMemFrozen)(JNIEnv*, jclass, jlong h) { Engine* e = (Engine*)(intptr_t)h; return e ? (jint)e->freezes.size() : 0; }
 FN(void, nRewindPush)(JNIEnv* env, jclass, jlong h) { Engine* e = (Engine*)(intptr_t)h; if (e) { e->env = env; e->rewind.push(e->vm); e->env = nullptr; } }
 FN(jboolean, nRewindPop)(JNIEnv* env, jclass, jlong h, jint steps) {

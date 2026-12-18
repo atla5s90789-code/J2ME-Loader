@@ -78,6 +78,7 @@ public class Image {
 	public int getWidth() { return w; }
 	public int getHeight() { return h; }
 	public void getRGB(int[] out, int off, int scan, int x, int y, int w, int h) {
+		Graphics._flush();
 		if (sc > 1) { for (int r = 0; r < h; r++) for (int c = 0; c < w; c++) out[off + r * scan + c] = pix[((y + r) * sc) * (this.w * sc) + (x + c) * sc]; return; }
 		for (int r = 0; r < h; r++) System.arraycopy(pix, (y + r) * this.w + x, out, off + r * scan, w);
 	}

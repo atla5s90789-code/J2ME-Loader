@@ -27,6 +27,13 @@ android {
     }
 
     signingConfigs {
+        // One fixed key for every CI debug build, so a new APK installs over the old one without uninstalling.
+        debug {
+            storeFile file("debug-shared.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
         release {
             Properties keystoreProps = new Properties()
             File keystorePropsFile = rootProject.file("keystore.properties")
@@ -47,6 +54,7 @@ android {
             signingConfig signingConfigs.release
         }
         debug {
+            signingConfig signingConfigs.debug
             applicationIdSuffix '.debug'
             jniDebuggable true
             multiDexEnabled true

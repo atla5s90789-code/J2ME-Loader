@@ -70,10 +70,12 @@ public class Display implements Runnable {
 			if (cur instanceof Canvas) {
 				sg.reset();
 				((Canvas) cur).paint(sg);
+				Graphics._flush();
 				flush0(screen.pix, W * Image.HD, H * Image.HD);
 			} else if (cur instanceof Screen) {
 				sg.reset();
 				((Screen) cur).paintScreen(sg);
+				Graphics._flush();
 				flush0(screen.pix, W * Image.HD, H * Image.HD);
 			}
 		}

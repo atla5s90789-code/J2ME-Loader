@@ -28,7 +28,7 @@ public final class EngineSettings {
 	public static final String[] FIT_NAMES = {"Mati", "Otomatis (disarankan)", "Selalu rapatkan"};
 	public static final String[] R3D_NAMES = {"Otomatis (disarankan)", "100% (tajam)", "50% (ringan)", "33% (paling ringan)"};
 
-	public int w = 240, h = 320, scale = 0, budget = 0, render3d = 0, textFit = 1, skin = 1, hd = 1, rewind = 1, cpu = 1;   // budget 0 = automatic
+	public int w = 240, h = 320, scale = 0, budget = 0, render3d = 0, textFit = 1, skin = 1, skinBtn = 1, hd = 1, rewind = 1, cpu = 1;   // budget 0 = automatic
 	public float speed = 1f;
 	public String layout = "", props = "", skinImg = "";
 	public boolean shaderOn = true, textCapture = true, textApply = true, textAsk = true, textKeepSize = false;
@@ -38,7 +38,7 @@ public final class EngineSettings {
 	public EngineSettings(Context c, String appPath) {
 		sp = c.getSharedPreferences("engine_" + Integer.toHexString(String.valueOf(appPath).hashCode()), Context.MODE_PRIVATE);
 		w = sp.getInt("w", 240); h = sp.getInt("h", 320); scale = sp.getInt("scale", 0);
-		budget = sp.getInt("budget", 0); rewind = sp.getInt("rewind", 1); cpu = sp.getInt("cpu", 1); render3d = sp.getInt("r3d", 0); textFit = sp.getInt("tfit", 1); skin = sp.getInt("skin", 1); skinImg = sp.getString("skinImg", ""); hd = sp.getInt("hd", 1); speed = sp.getFloat("speed", 1f);
+		budget = sp.getInt("budget", 0); rewind = sp.getInt("rewind", 1); cpu = sp.getInt("cpu", 1); render3d = sp.getInt("r3d", 0); textFit = sp.getInt("tfit", 1); skin = sp.getInt("skin", 1); skinBtn = sp.getInt("skinBtn", 1); skinImg = sp.getString("skinImg", ""); hd = sp.getInt("hd", 1); speed = sp.getFloat("speed", 1f);
 		layout = sp.getString("layout", ""); props = sp.getString("props", "");
 		textCapture = sp.getBoolean("txCap", true); textApply = sp.getBoolean("txApply", true); textAsk = sp.getBoolean("txAsk", true); textKeepSize = sp.getBoolean("txKeep", false);
 		shaderOn = sp.getBoolean("shOn", true); shader = sp.getString("shader", ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.DEFAULT); shaderParams = sp.getString("shParams", "");
@@ -46,7 +46,7 @@ public final class EngineSettings {
 
 	public void save() {
 		sp.edit().putInt("w", w).putInt("h", h).putInt("scale", scale).putInt("budget", budget)
-				.putInt("r3d", render3d).putInt("tfit", textFit).putInt("skin", skin).putString("skinImg", skinImg).putInt("hd", hd).putInt("rewind", rewind).putInt("cpu", cpu).putFloat("speed", speed).putString("layout", layout).putString("props", props)
+				.putInt("r3d", render3d).putInt("tfit", textFit).putInt("skin", skin).putInt("skinBtn", skinBtn).putString("skinImg", skinImg).putInt("hd", hd).putInt("rewind", rewind).putInt("cpu", cpu).putFloat("speed", speed).putString("layout", layout).putString("props", props)
 				.putBoolean("txCap", textCapture).putBoolean("txApply", textApply).putBoolean("txAsk", textAsk).putBoolean("txKeep", textKeepSize).putBoolean("shOn", shaderOn).putString("shader", shader).putString("shParams", shaderParams).apply();
 	}
 
@@ -90,6 +90,7 @@ public final class EngineSettings {
 		Spinner r3d = row(c, root, "Resolusi 3D (untuk game 3D)", R3D_NAMES, Math.max(0, Math.min(3, s.render3d)));
 		Spinner fitSp = row(c, root, "Rapatkan spasi teks (game yang menggambar huruf per kotak lebar, mis. game China: \"A k u\" jadi \"Aku\"; berlaku setelah game dimulai ulang)", FIT_NAMES, Math.max(0, Math.min(2, s.textFit)));
 		Spinner skinSp = row(c, root, "Latar gambar per game (diambil dari gambar di dalam game itu sendiri; di belakang layar dan tombol)", SKIN_NAMES, Math.max(0, Math.min(2, s.skin)));
+		Spinner skinBtnSp = row(c, root, "Tombol bergambar (isi tombol memakai gambar game)", new String[] {"Mati (warna tema)", "Aktif"}, Math.max(0, Math.min(1, s.skinBtn)));
 		TextView shl = new TextView(c);
 		shl.setText("Shader (anti-aliasing, CRT, dll.)");
 		shl.setPadding(0, 18, 0, 2);
@@ -153,6 +154,7 @@ public final class EngineSettings {
 					s.render3d = r3d.getSelectedItemPosition();
 					s.textFit = fitSp.getSelectedItemPosition();
 					s.skin = skinSp.getSelectedItemPosition();
+					s.skinBtn = skinBtnSp.getSelectedItemPosition();
 					s.hd = hdSp.getSelectedItemPosition() + 1;
 					s.props = propsEdit.getText().toString();
 					s.textCapture = txCap.isChecked(); s.textApply = txApply.isChecked(); s.textAsk = txAsk.isChecked(); s.textKeepSize = txKeep.isChecked();

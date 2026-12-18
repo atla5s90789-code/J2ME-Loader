@@ -47,6 +47,16 @@ public class EngineControls extends View {
 
 	private final ArrayList<Btn> buttons = new ArrayList<>();
 	private final ArrayList<Btn> numpad = new ArrayList<>();
+	private final Paint skinFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+	private boolean hasSkin;
+
+	/** Picture (same size as this view) that the buttons are filled with; null = plain theme colours. */
+	public void setButtonSkin(android.graphics.Bitmap b) {
+		if (b == null) { skinFill.setShader(null); hasSkin = false; }
+		else { skinFill.setShader(new android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)); hasSkin = true; }
+		postInvalidate();
+	}
+
 	private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
 	private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
 	private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -388,6 +398,16 @@ public class EngineControls extends View {
 	}
 
 	private void drawBtn(Canvas c, Btn b) {
+		if (hasSkin) {   // the game's picture inside the button, with a light tint so the label stays readable
+			float rad = b.round ? Math.min(b.r.width(), b.r.height()) * 0.28f : 14;
+			c.drawRoundRect(b.r, rad, rad, skinFill);
+			fill.setColor(b.pressed ? (theme.btnPress & 0x00FFFFFF) | 0xAA000000 : (theme.btnFill & 0x00FFFFFF) | 0x66000000);
+			c.drawRoundRect(b.r, rad, rad, fill);
+			stroke.setColor(b.pressed ? theme.btnText : theme.btnStroke);
+			c.drawRoundRect(b.r, rad, rad, stroke);
+			c.drawText(b.label, b.r.centerX(), b.r.centerY() + text.getTextSize() * 0.35f, text);
+			return;
+		}
 		fill.setColor(b.pressed ? theme.btnPress : theme.btnFill);
 		stroke.setColor(b.pressed ? theme.btnText : theme.btnStroke);
 		if (b.round) {

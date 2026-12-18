@@ -687,17 +687,26 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	/** Backdrop picture for the current settings and surface size (built in the background; null until ready or when off). */
 	private android.graphics.Bitmap backdropBmp() {
 		EngineSettings st = settings;
-		if (st == null || st.skin == 0) { skinBmp = null; skinKey = ""; return null; }
+		if (st == null || st.skin == 0) { if (skinBmp != null) { skinBmp = null; skinKey = ""; runOnUiThread(() -> controls.setButtonSkin(null)); } return null; }
 		final int W = surface.getWidth(), H = surface.getHeight();
 		if (W <= 0 || H <= 0) return skinBmp;
-		final String key = st.skin + "|" + st.skinImg + "|" + W + "x" + H;
+		final String key = st.skin + "|" + st.skinImg + "|" + st.skinBtn + "|" + W + "x" + H;
 		if (!key.equals(skinKey) && !skinBuilding) {
 			skinBuilding = true;
-			final int mode = st.skin; final String img = st.skinImg;
+			final int mode = st.skin; final String img = st.skinImg; final boolean btnOn = st.skinBtn == 1;
 			new Thread(() -> {
 				int dv = mode == 1 ? 2 : 1;
 				android.graphics.Bitmap b = GameSkin.build(new File(appPath, "res.jar"), img, mode, W / dv, H / dv);
 				if (b != null && dv != 1) { android.graphics.Bitmap big = android.graphics.Bitmap.createScaledBitmap(b, W, H, true); if (big != b) b.recycle(); b = big; }
+				android.graphics.Bitmap bt = null;
+				if (b != null && btnOn) {   // lighter copy for the buttons
+					bt = b.copy(android.graphics.Bitmap.Config.ARGB_8888, true);
+					android.graphics.Canvas cv = new android.graphics.Canvas(bt);
+					android.graphics.Paint lp = new android.graphics.Paint(); lp.setColor(android.graphics.Color.argb(mode == 1 ? 110 : 90, 255, 255, 255));
+					cv.drawRect(0, 0, W, H, lp);
+				}
+				final android.graphics.Bitmap btf = bt;
+				runOnUiThread(() -> controls.setButtonSkin(btf));
 				skinBmp = b; skinKey = key; skinBuilding = false;
 				requestDraw();
 			}, "GameSkin").start();
@@ -725,7 +734,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 					paused = false;
 					requestDraw();
 				})
-				.setNeutralButton("Matikan latar", (d, w) -> { settings.skin = 0; settings.save(); skinBmp = null; skinKey = ""; paused = false; requestDraw(); })
+				.setNeutralButton("Matikan latar", (d, w) -> { settings.skin = 0; settings.save(); skinBmp = null; skinKey = ""; controls.setButtonSkin(null); paused = false; requestDraw(); })
 				.setNegativeButton("Batal", (d, w) -> paused = false).setOnCancelListener(d -> paused = false).show();
 	}
 

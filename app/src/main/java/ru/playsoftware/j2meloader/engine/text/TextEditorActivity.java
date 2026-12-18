@@ -186,6 +186,8 @@ public class TextEditorActivity extends Activity {
 		EditText model = field(l, "Nama model Gemini (isi sesuai akunmu)", cfg.model);
 		EditText email = field(l, "Email (opsional, menaikkan batas harian MyMemory)", cfg.email);
 		EditText hint = field(l, "Petunjuk tambahan untuk AI (opsional, mis. gaya bahasa)", cfg.hint);
+		EditText wcols = field(l, "Lebar baris game (jumlah huruf per baris; 0 = tidak diatur). Isi bila game memotong teks tiap N huruf, mis. 10: teks disusun per kata dan diisi spasi supaya kata tidak putus", cfg.wrapCols > 0 ? String.valueOf(cfg.wrapCols) : "0");
+		wcols.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
 		CheckBox upper = new CheckBox(this); upper.setText("Pertahankan HURUF BESAR bila asli huruf besar"); upper.setChecked(cfg.keepUpper); l.addView(upper);
 		CheckBox over = new CheckBox(this); over.setText("Timpa terjemahan yang sudah ada"); over.setChecked(cfg.overwrite); l.addView(over);
 		android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
@@ -224,6 +226,7 @@ public class TextEditorActivity extends Activity {
 					cfg.base = base.getText().toString().trim(); cfg.key = key.getText().toString().trim();
 					cfg.model = model.getText().toString().trim(); cfg.email = email.getText().toString().trim(); cfg.hint = hint.getText().toString().trim();
 					cfg.keepUpper = upper.isChecked(); cfg.overwrite = over.isChecked();
+					try { cfg.wrapCols = Math.max(0, Math.min(80, Integer.parseInt(wcols.getText().toString().trim()))); } catch (Exception ex) { cfg.wrapCols = 0; }
 					Translator.save(this, cfg);
 					List<String> src2 = new ArrayList<>();
 					int sc = rg.getCheckedRadioButtonId() - 100;
@@ -258,7 +261,7 @@ public class TextEditorActivity extends Activity {
 				List<String> part = items.subList(at, Math.min(items.size(), at + bs));
 				try {
 					String[] r = tr.translate(part);
-					for (int i = 0; i < part.size(); i++) { if (r[i] != null) { store.set(part.get(i), r[i]); done++; } else fail++; }
+					for (int i = 0; i < part.size(); i++) { if (r[i] != null) { store.set(part.get(i), Translator.wrapPad(r[i], cfg.wrapCols)); done++; } else fail++; }
 				} catch (Throwable t) {
 					err = String.valueOf(t.getMessage() != null ? t.getMessage() : t);
 					fail += part.size();

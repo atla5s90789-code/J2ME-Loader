@@ -22,7 +22,7 @@ public class Graphics {
 	private int y0() { return ay < 0 ? 0 : ay * s; }
 	private int x1() { long v = (long) (ax + aw) * s; return v > pw ? pw : (int) v; }
 	private int y1() { long v = (long) (ay + ah) * s; return v > ph ? ph : (int) v; }
-	public void translate(int x, int y) { if (fcN != 0) fcFlush(); tx += x; ty += y; }
+	public void translate(int x, int y) { if (fcN + fsN != 0) fcFlush(); tx += x; ty += y; }
 	public int getTranslateX() { return tx; }
 	public int getTranslateY() { return ty; }
 	public int getColor() { return color & 0xFFFFFF; }
@@ -31,19 +31,19 @@ public class Graphics {
 	public int getBlueComponent() { return color & 255; }
 	public int getDisplayColor(int c) { return c & 0xFFFFFF; }
 	public int getGrayScale() { return (getRedComponent() + getGreenComponent() + getBlueComponent()) / 3; }
-	public void setColor(int rgb) { if (fcN != 0) fcFlush(); color = 0xFF000000 | rgb; }
-	public void setColor(int r, int g, int b) { if (fcN != 0) fcFlush(); color = 0xFF000000 | (r << 16) | (g << 8) | b; }
+	public void setColor(int rgb) { if (fcN + fsN != 0) fcFlush(); color = 0xFF000000 | rgb; }
+	public void setColor(int r, int g, int b) { if (fcN + fsN != 0) fcFlush(); color = 0xFF000000 | (r << 16) | (g << 8) | b; }
 	public void setGrayScale(int v) { setColor(v, v, v); }
 	public void setStrokeStyle(int s) { stroke = s; }
 	public int getStrokeStyle() { return stroke; }
 	public Font getFont() { return font; }
-	public void setFont(Font f) { if (fcN != 0) fcFlush(); font = f == null ? Font.getDefaultFont() : f; }
+	public void setFont(Font f) { if (fcN + fsN != 0) fcFlush(); font = f == null ? Font.getDefaultFont() : f; }
 	public int getClipX() { return ax - tx; }
 	public int getClipY() { return ay - ty; }
 	public int getClipWidth() { return aw; }
 	public int getClipHeight() { return ah; }
-	public void setClip(int x, int y, int w, int h) { if (fcN != 0) fcFlush(); ax = x + tx; ay = y + ty; aw = w < 0 ? 0 : w; ah = h < 0 ? 0 : h; }
-	public void clipRect(int x, int y, int w, int h) { if (fcN != 0) fcFlush();
+	public void setClip(int x, int y, int w, int h) { if (fcN + fsN != 0) fcFlush(); ax = x + tx; ay = y + ty; aw = w < 0 ? 0 : w; ah = h < 0 ? 0 : h; }
+	public void clipRect(int x, int y, int w, int h) { if (fcN + fsN != 0) fcFlush();
 		int nx0 = x + tx, ny0 = y + ty, nx1 = nx0 + w, ny1 = ny0 + h;
 		int cx0 = ax > nx0 ? ax : nx0, cy0 = ay > ny0 ? ay : ny0;
 		int cx1 = ax + aw < nx1 ? ax + aw : nx1, cy1 = ay + ah < ny1 ? ay + ah : ny1;
@@ -57,8 +57,8 @@ public class Graphics {
 	static native void rgbS0(int[] p, int pw, int cx0, int cy0, int cx1, int cy1, int[] src, int off, int scan, int x, int y, int w, int h, int alpha, int ds);
 	static native void rgb0(int[] p, int pw, int cx0, int cy0, int cx1, int cy1, int[] s, int off, int scan, int x, int y, int w, int h, int alpha);
 	static native void text0(int[] p, int pw, int cx0, int cy0, int cx1, int cy1, int argb, String s, int off, int len, int x, int y, int px, int bold);
-	public void fillRect(int x, int y, int w, int h) { if (fcN != 0) fcFlush(); if (w > 0 && h > 0) fill0(pix, pw, x0(), y0(), x1(), y1(), color, (x + tx) * s, (y + ty) * s, w * s, h * s); }
-	public void drawLine(int x1, int y1, int x2, int y2) { if (fcN != 0) fcFlush();
+	public void fillRect(int x, int y, int w, int h) { if (fcN + fsN != 0) fcFlush(); if (w > 0 && h > 0) fill0(pix, pw, x0(), y0(), x1(), y1(), color, (x + tx) * s, (y + ty) * s, w * s, h * s); }
+	public void drawLine(int x1, int y1, int x2, int y2) { if (fcN + fsN != 0) fcFlush();
 		if (s == 1) { line0(pix, pw, x0(), y0(), x1(), y1(), color, x1 + tx, y1 + ty, x2 + tx, y2 + ty, stroke); return; }
 		if (x1 == x2 || y1 == y2) {   // straight lines are rectangles one logical pixel thick
 			int lx = Math.min(x1, x2), ly = Math.min(y1, y2);
@@ -72,13 +72,13 @@ public class Graphics {
 			line0(pix, pw, x0(), y0(), x1(), y1(), color, (x1 + tx) * s + h + ox, (y1 + ty) * s + h + oy, (x2 + tx) * s + h + ox, (y2 + ty) * s + h + oy, stroke);
 		}
 	}
-	public void drawRect(int x, int y, int w, int h) { if (fcN != 0) fcFlush();
+	public void drawRect(int x, int y, int w, int h) { if (fcN + fsN != 0) fcFlush();
 		if (w < 0 || h < 0) return;
 		fillRect(x, y, w + 1, 1); if (h > 0) fillRect(x, y + h, w + 1, 1);
 		if (h > 1) { fillRect(x, y + 1, 1, h - 1); if (w > 0) fillRect(x + w, y + 1, 1, h - 1); }
 	}
-	public void fillRoundRect(int x, int y, int w, int h, int aw, int ah) { if (fcN != 0) fcFlush(); if (w > 0 && h > 0) round0(pix, pw, x0(), y0(), x1(), y1(), color, (x + tx) * s, (y + ty) * s, w * s, h * s, aw * s, ah * s, 1); }
-	public void drawRoundRect(int x, int y, int w, int h, int aw, int ah) { if (fcN != 0) fcFlush();
+	public void fillRoundRect(int x, int y, int w, int h, int aw, int ah) { if (fcN + fsN != 0) fcFlush(); if (w > 0 && h > 0) round0(pix, pw, x0(), y0(), x1(), y1(), color, (x + tx) * s, (y + ty) * s, w * s, h * s, aw * s, ah * s, 1); }
+	public void drawRoundRect(int x, int y, int w, int h, int aw, int ah) { if (fcN + fsN != 0) fcFlush();
 		if (w < 0 || h < 0) return;
 		for (int k = 0; k < s; k++) {   // outline s device pixels thick
 			int dw = (w + 1) * s - 2 * k, dh = (h + 1) * s - 2 * k;
@@ -88,7 +88,7 @@ public class Graphics {
 	}
 	public void fillArc(int x, int y, int w, int h, int sa, int aa) { fillRoundRect(x, y, w, h, w, h); }
 	public void drawArc(int x, int y, int w, int h, int sa, int aa) { drawRoundRect(x, y, w, h, w, h); }
-	public void fillTriangle(int x1, int y1, int x2, int y2, int x3, int y3) { if (fcN != 0) fcFlush();
+	public void fillTriangle(int x1, int y1, int x2, int y2, int x3, int y3) { if (fcN + fsN != 0) fcFlush();
 		if (s > 1) { fillTriangleHd(x1, y1, x2, y2, x3, y3); return; }
 		int minY = Math.min(y1, Math.min(y2, y3)), maxY = Math.max(y1, Math.max(y2, y3));
 		for (int y = minY; y <= maxY; y++) {
@@ -121,7 +121,7 @@ public class Graphics {
 		}
 	}
 	public void drawImage(Image im, int x, int y, int anchor) { drawRegion(im, 0, 0, im.w, im.h, 0, x, y, anchor); }
-	public void drawRegion(Image im, int sx, int sy, int w, int h, int tr, int x, int y, int anchor) { if (fcN != 0) fcFlush();
+	public void drawRegion(Image im, int sx, int sy, int w, int h, int tr, int x, int y, int anchor) { if (fcN + fsN != 0) fcFlush();
 		if (im == null) throw new NullPointerException();
 		if (sx < 0 || sy < 0 || w < 0 || h < 0 || sx + w > im.w || sy + h > im.h) throw new IllegalArgumentException("Area out of Image");
 		int dw = (tr & 4) != 0 ? h : w, dh = (tr & 4) != 0 ? w : h;
@@ -129,7 +129,7 @@ public class Graphics {
 		if (s == 1 && im.sc == 1) image0(pix, pw, x0(), y0(), x1(), y1(), im.pix, im.w, sx, sy, w, h, x + tx, y + ty, tr);
 		else imageS0(pix, pw, x0(), y0(), x1(), y1(), im.pix, im.w, sx, sy, w, h, x + tx, y + ty, tr, s, im.sc);
 	}
-	public void drawRGB(int[] rgb, int off, int scan, int x, int y, int w, int h, boolean alpha) { if (fcN != 0) fcFlush();
+	public void drawRGB(int[] rgb, int off, int scan, int x, int y, int w, int h, boolean alpha) { if (fcN + fsN != 0) fcFlush();
 		if (rgb == null) throw new NullPointerException();
 		if (s == 1) rgb0(pix, pw, x0(), y0(), x1(), y1(), rgb, off, scan, x + tx, y + ty, w, h, alpha ? 1 : 0);
 		else rgbS0(pix, pw, x0(), y0(), x1(), y1(), rgb, off, scan, x + tx, y + ty, w, h, alpha ? 1 : 0, s);
@@ -160,7 +160,8 @@ public class Graphics {
 		}
 		x = alignX(x, w, anchor); y = alignY(y, font.getHeight(), anchor, font.getBaselinePosition());
 		if (len == 1 && fitMode() != 0) { fcAdd(s.charAt(off), x, y); return; }
-		if (fcN != 0) fcFlush();
+		if (len > 1 && len < 200 && fitMode() != 0 && tpx == font.px * this.s && (anchor & (HCENTER | RIGHT)) == 0) { fsAdd(off == 0 && len == s.length() ? s : s.substring(off, off + len), x, y); return; }
+		if (fcN + fsN != 0) fcFlush();
 		text0(pix, pw, x0(), y0(), x1(), y1(), color, s, off, len, (x + tx) * this.s, (y + ty) * this.s, tpx, font.isBold() ? 1 : 0);
 	}
 	// --- text fitting. Games made for CJK often draw text one character per fixed-width cell. A translated Latin
@@ -184,9 +185,10 @@ public class Graphics {
 		return fitMode;
 	}
 
-	public static void _flush() { if (fcN != 0) fcFlush(); }
+	public static void _flush() { if (fcN + fsN != 0) fcFlush(); }
 
 	private void fcAdd(char c, int x, int y) {
+		if (fsN != 0) fcFlush();
 		if (fcN != 0 && (fcOwner != this || fcColor != color || fcFont != font || fcAx != ax || fcAy != ay || fcAw != aw || fcAh != ah || fcTx != tx || fcTy != ty || fcN >= 480)) fcFlush();
 		if (fcN == 0) { fcOwner = this; fcColor = color; fcFont = font; fcAx = ax; fcAy = ay; fcAw = aw; fcAh = ah; fcTx = tx; fcTy = ty; }
 		fcC[fcN] = c; fcX[fcN] = x; fcY[fcN] = y; fcN++;
@@ -197,10 +199,85 @@ public class Graphics {
 	}
 
 	private static void fcFlush() {
-		int n = fcN; fcN = 0;
+		int n = fcN, m = fsN; fcN = 0; fsN = 0;
 		Graphics g = fcOwner; fcOwner = null;
-		if (g == null || n == 0) return;
-		try { g.fcLayout(n); } catch (Throwable t) { for (int i = 0; i < n; i++) g.putChar(fcC[i], fcX[i], fcY[i]); }
+		if (g == null) return;
+		if (n > 0) { try { g.fcLayout(n); } catch (Throwable t) { for (int i = 0; i < n; i++) g.putChar(fcC[i], fcX[i], fcY[i]); } }
+		if (m > 0) { try { g.fsLayout(m); } catch (Throwable t) { for (int i = 0; i < m; i++) g.putStr(fsS[i], fsX[i], fsY[i]); } }
+	}
+
+	// whole strings (left aligned): rows that the game cut at a fixed number of characters are joined and wrapped again
+	static int fsN;
+	private static String[] fsS = new String[64];
+	private static int[] fsX = new int[64], fsY = new int[64];
+
+	private void fsAdd(String t, int x, int y) {
+		if (fcN != 0) fcFlush();
+		if (fsN != 0 && (fcOwner != this || fcColor != color || fcFont != font || fcAx != ax || fcAy != ay || fcAw != aw || fcAh != ah || fcTx != tx || fcTy != ty || fsN >= 60)) fcFlush();
+		if (fsN == 0) { fcOwner = this; fcColor = color; fcFont = font; fcAx = ax; fcAy = ay; fcAw = aw; fcAh = ah; fcTx = tx; fcTy = ty; }
+		fsS[fsN] = t; fsX[fsN] = x; fsY[fsN] = y; fsN++;
+	}
+
+	private void putStr(String t, int x, int y) {
+		text0(pix, pw, x0(), y0(), x1(), y1(), color, t, 0, t.length(), (x + tx) * s, (y + ty) * s, font.px * s, font.isBold() ? 1 : 0);
+	}
+
+	private int strW(String t) { return font.rawWidth(t, 0, t.length()); }
+
+	private void fsLayout(int n) {
+		String[] S = fsS; int[] X = fsX, Y = fsY;
+		int lx = Math.max(fcAx, 0) - fcTx, rx = Math.min(fcAx + fcAw, pw / s) - fcTx;
+		int fh = font.getHeight();
+		int i = 0;
+		while (i < n) {
+			// a group: rows under each other at the same x
+			int g = i + 1;
+			while (g < n && X[g] == X[i] && Y[g] > Y[g - 1] && Y[g] - Y[g - 1] <= fh * 2 && (g == i + 1 || Y[g] - Y[g - 1] == Y[i + 1] - Y[i])) g++;
+			int N = 0;
+			for (int k = i; k < g; k++) if (S[k].length() > N) N = S[k].length();
+			int k = i;
+			while (k < g) {
+				int e = k + 1;
+				while (e < g && S[e - 1].length() >= N && N >= 4) {
+					String a = S[e - 1], b = S[e];
+					if (midWord(a.charAt(a.length() - 1), b.charAt(0)) || b.charAt(0) == ' ' || a.charAt(a.length() - 1) == ' ') e++; else break;
+				}
+				if (e - k < 2 || !rewrapRows(k, e, lx, rx)) for (int q = k; q < e; q++) putStr(S[q], X[q], Y[q]);
+				k = e;
+			}
+			i = g;
+		}
+	}
+
+	private boolean rewrapRows(int a, int e, int lx, int rx) {
+		String[] S = fsS; int[] X = fsX, Y = fsY;
+		StringBuilder sb = new StringBuilder();
+		int widest = 0;
+		for (int q = a; q < e; q++) { sb.append(S[q]); widest = Math.max(widest, strW(S[q])); }
+		int x0 = X[a], pitch = Y[a + 1] - Y[a];
+		int W = (rx - lx) - 2 * (x0 - lx);
+		if (W < widest) W = widest;
+		String all = sb.toString();
+		java.util.ArrayList<String> lines = new java.util.ArrayList<>();
+		int pos = 0, m = all.length();
+		while (pos < m) {
+			while (pos < m && all.charAt(pos) == ' ' && lines.size() > 0) pos++;
+			if (pos >= m) break;
+			int end = pos, last = -1, w = 0;
+			while (end < m) {
+				int cw = font.charWidth(all.charAt(end));
+				if (w + cw > W) break;
+				w += cw; end++;
+				if (end < m && all.charAt(end) == ' ') last = end;
+				if (end == m) last = m;
+			}
+			if (end >= m) { lines.add(all.substring(pos)); pos = m; break; }
+			int cut = last > pos ? last : (end > pos ? end : pos + 1);
+			lines.add(all.substring(pos, cut)); pos = cut;
+		}
+		if (lines.size() > e - a) return false;
+		for (int q = 0; q < lines.size(); q++) putStr(lines.get(q), x0, Y[a] + q * pitch);
+		return true;
 	}
 
 	private void fcLayout(int n) {
@@ -335,7 +412,7 @@ public class Graphics {
 
 	public void drawChar(char c, int x, int y, int anchor) { drawString(String.valueOf(c), x, y, anchor); }
 	public void drawChars(char[] d, int off, int len, int x, int y, int anchor) { drawString(new String(d, off, len), x, y, anchor); }
-	public void copyArea(int sx, int sy, int w, int h, int dx, int dy, int anchor) { if (fcN != 0) fcFlush();
+	public void copyArea(int sx, int sy, int w, int h, int dx, int dy, int anchor) { if (fcN + fsN != 0) fcFlush();
 		if (w <= 0 || h <= 0) return;
 		int k = s;
 		sx = (sx + tx) * k; sy = (sy + ty) * k;

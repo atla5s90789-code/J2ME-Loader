@@ -32,6 +32,7 @@ public class Translator {
 		public int provider;
 		public String src = "en", tgt = "id", key = "", model = "gemini-2.0-flash", base = "", email = "", hint = "";
 		public boolean keepUpper = true, overwrite = false;
+		public int wrapCols = 0;   // games that cut text every N characters: rows of exactly N characters, split at word boundaries
 	}
 
 	public static Config load(Context c) {
@@ -45,6 +46,7 @@ public class Translator {
 		f.hint = p.getString("hint", "");
 		f.keepUpper = p.getBoolean("upper", true);
 		f.overwrite = p.getBoolean("over", false);
+		f.wrapCols = p.getInt("wcols", 0);
 		f.key = p.getString("key" + f.provider, "");
 		f.base = p.getString("base" + f.provider, BASE_DEF[Math.max(0, Math.min(4, f.provider))]);
 		return f;
@@ -60,9 +62,33 @@ public class Translator {
 
 	public static void save(Context c, Config f) {
 		c.getSharedPreferences("engine_tr", Context.MODE_PRIVATE).edit().putInt("prov", f.provider).putString("src", f.src).putString("tgt", f.tgt)
-				.putString("model", f.model).putString("email", f.email).putString("hint", f.hint).putBoolean("upper", f.keepUpper).putBoolean("over", f.overwrite)
+				.putString("model", f.model).putString("email", f.email).putString("hint", f.hint).putBoolean("upper", f.keepUpper).putBoolean("over", f.overwrite).putInt("wcols", f.wrapCols)
 				.putString("key" + f.provider, f.key).putString("base" + f.provider, f.base).apply();
 	}
+
+	/** Splits a text into rows of exactly cols characters (padded with spaces) at word boundaries, for games that cut every cols characters. */
+	public static String wrapPad(String t, int cols) {
+		if (cols < 3 || t == null || t.isEmpty()) return t;
+		StringBuilder out = new StringBuilder();
+		for (String para : t.split("\n", -1)) {
+			int row = 0;
+			String[] words = para.split(" ");
+			for (String w : words) {
+				if (w.isEmpty()) continue;
+				while (w.length() > cols) {   // a word longer than a row: break it
+					if (row > 0) { pad(out, cols - row); row = 0; }
+					out.append(w, 0, cols); w = w.substring(cols);
+				}
+				if (row > 0 && row + 1 + w.length() > cols) { pad(out, cols - row); row = 0; }
+				if (row > 0) { out.append(' '); row++; }
+				out.append(w); row += w.length();
+			}
+			if (row > 0) pad(out, cols - row);
+		}
+		return out.toString().replaceAll(" +$", "");
+	}
+
+	private static void pad(StringBuilder b, int n) { for (int i = 0; i < n; i++) b.append(' '); }
 
 	public static boolean needsKey(int prov) { return prov == 4; }
 

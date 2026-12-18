@@ -114,7 +114,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	}
 
 	private ru.playsoftware.j2meloader.engine.text.TextStore textStore;
-	private static final int REQ_BUILD_JAR = 41;
+	private static final int REQ_BUILD_JAR = 41, REQ_SKIN = 42;
 
 	private void startLoop() {
 		if (loop != null) return;
@@ -149,6 +149,25 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	@Override
 	protected void onActivityResult(int req, int res, android.content.Intent data) {
 		super.onActivityResult(req, res, data);
+		if (req == REQ_SKIN) {
+			paused = false;
+			if (res != RESULT_OK || data == null || data.getData() == null) return;
+			final android.net.Uri uri = data.getData();
+			new Thread(() -> {
+				try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+					 java.io.FileOutputStream out = new java.io.FileOutputStream(new File(getFilesDir(), "engine_skin_" + Integer.toHexString(String.valueOf(appPath).hashCode()) + ".img"))) {
+					byte[] buf = new byte[16384]; int n;
+					while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+				} catch (Throwable t) { toastUi("Gagal membaca gambar: " + t); return; }
+				settings.skinImg = "file:" + new File(getFilesDir(), "engine_skin_" + Integer.toHexString(String.valueOf(appPath).hashCode()) + ".img").getPath();
+				if (settings.skin == 0) settings.skin = 1;
+				settings.save();
+				skinKey = "";
+				requestDraw();
+				toastUi("Gambar latar dipasang.");
+			}, "SkinImport").start();
+			return;
+		}
 		if (req != REQ_BUILD_JAR) return;
 		if (res != RESULT_OK || data == null || data.getData() == null) { startLoop(); return; }
 		final android.net.Uri uri = data.getData();
@@ -718,16 +737,19 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	private void showSkinPicker() {
 		paused = true;
 		final java.util.List<GameSkin.Cand> list = GameSkin.candidates(new File(appPath, "res.jar"));
-		if (list.isEmpty()) {
-			EngineTheme.builder(this).setTitle("Latar game").setMessage("Tidak ada gambar yang cocok di dalam game ini.").setPositiveButton("OK", (d, w) -> paused = false).setOnCancelListener(d -> paused = false).show();
-			return;
-		}
-		String[] names = new String[list.size() + 1];
+		String[] names = new String[list.size() + 2];
 		names[0] = "Otomatis (pilihan terbaik)";
-		for (int i = 0; i < list.size(); i++) names[i + 1] = list.get(i).toString();
+		names[1] = "Pilih gambar sendiri dari HP…";
+		for (int i = 0; i < list.size(); i++) names[i + 2] = list.get(i).toString();
 		EngineTheme.builder(this).setTitle("Pilih gambar latar (" + list.size() + " gambar)")
 				.setItems(names, (d, which) -> {
-					settings.skinImg = which == 0 ? "" : list.get(which - 1).name;
+					if (which == 1) {
+						android.content.Intent gi = new android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(android.content.Intent.CATEGORY_OPENABLE);
+						paused = true;
+						startActivityForResult(gi, REQ_SKIN);
+						return;
+					}
+					settings.skinImg = which == 0 ? "" : list.get(which - 2).name;
 					if (settings.skin == 0) settings.skin = 1;
 					settings.save();
 					skinKey = "";

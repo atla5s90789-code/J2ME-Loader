@@ -64,13 +64,21 @@ public final class GameSkin {
 	 */
 	public static Bitmap build(File jar, String name, int mode, int W, int H) {
 		try {
-			if (name == null || name.isEmpty()) {
+			boolean ext = name != null && name.startsWith("file:");
+			if (!ext && (name == null || name.isEmpty())) {
 				List<Cand> c = candidates(jar);
 				if (c.isEmpty()) return null;
 				name = c.get(0).name;
 			}
 			Bitmap src;
-			try (ZipFile z = new ZipFile(jar)) {
+			if (ext) {
+				BitmapFactory.Options o = new BitmapFactory.Options();
+				o.inJustDecodeBounds = true;
+				BitmapFactory.decodeFile(name.substring(5), o);
+				o.inJustDecodeBounds = false;
+				o.inSampleSize = Math.max(1, Math.min(o.outWidth, o.outHeight) / Math.max(1, Math.max(W, H)));
+				src = BitmapFactory.decodeFile(name.substring(5), o);
+			} else try (ZipFile z = new ZipFile(jar)) {
 				ZipEntry e = z.getEntry(name);
 				if (e == null) return null;
 				BitmapFactory.Options o = new BitmapFactory.Options();

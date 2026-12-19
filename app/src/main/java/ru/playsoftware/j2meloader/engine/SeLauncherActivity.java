@@ -41,6 +41,33 @@ import ru.playsoftware.j2meloader.applist.AppListModel;
  */
 public class SeLauncherActivity extends AppCompatActivity {
 	private SeView view;
+	private final androidx.activity.result.ActivityResultLauncher<String> pickLauncher = registerForActivityResult(
+			ru.playsoftware.j2meloader.util.FileUtils.getFilePicker(), this::onPicked);
+
+	private void onPicked(List<android.net.Uri> uris) {
+		if (uris == null || uris.isEmpty()) return;
+		android.content.SharedPreferences sp = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this);
+		sp.edit().putString(ru.playsoftware.j2meloader.util.Constants.PREF_LAST_PATH, uris.get(0).getPath()).apply();
+		if (uris.size() == 1)
+			ru.woesss.j2me.installer.InstallerDialog.newInstance(uris.get(0)).show(getSupportFragmentManager(), "installer");
+		else
+			ru.woesss.j2me.installer.BatchInstallerDialog.newInstance(uris).show(getSupportFragmentManager(), "installer");
+	}
+
+	/** Opens the file picker to install a .jar / .jad game; it is installed for the new engine by default. */
+	void installGame() {
+		android.content.SharedPreferences sp = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this);
+		String path = sp.getString(ru.playsoftware.j2meloader.util.Constants.PREF_LAST_PATH, null);
+		if (path == null) {
+			java.io.File dir = android.os.Environment.getExternalStorageDirectory();
+			if (dir.canRead()) path = dir.getAbsolutePath();
+		}
+		try {
+			pickLauncher.launch(path);
+		} catch (android.content.ActivityNotFoundException e) {
+			android.widget.Toast.makeText(this, "Tidak ada aplikasi pemilih file", android.widget.Toast.LENGTH_SHORT).show();
+		}
+	}
 	private ru.playsoftware.j2meloader.appsdb.AppRepository repo;
 	private final List<AppItem> all = new ArrayList<>();
 	private final List<AppItem> items = new ArrayList<>();
@@ -81,7 +108,7 @@ public class SeLauncherActivity extends AppCompatActivity {
 	private void options(final int i) {
 		final boolean has = i >= 0 && i < items.size();
 		final AppItem it = has ? items.get(i) : null;
-		String[] names = {"Mulai", "Ganti engine (baru / lama)", "Pengaturan engine baru", "Hapus game", "Daftar game engine lama"};
+		String[] names = {"Mulai", "Ganti engine (baru / lama)", "Pengaturan engine baru", "Hapus game", "Daftar game engine lama", "Instal game (.jar / .jad)"};
 		new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_LIGHT).setTitle(has ? it.getTitle() : "Opsi")
 				.setItems(names, (d, which) -> {
 					switch (which) {
@@ -94,6 +121,9 @@ public class SeLauncherActivity extends AppCompatActivity {
 							break;
 						case 3:
 							if (has) confirmDelete(it);
+							break;
+						case 5:
+							installGame();
 							break;
 						default:
 							getSharedPreferences("engine_ui", MODE_PRIVATE).edit().putBoolean("se_default", false).apply();
@@ -318,7 +348,7 @@ public class SeLauncherActivity extends AppCompatActivity {
 			if (items.isEmpty()) {
 				p.setColor(0xFF555A60); p.setTypeface(Typeface.DEFAULT); p.setTextAlign(Paint.Align.CENTER); p.setTextSize(13 * d);
 				c.drawText("Belum ada game untuk engine baru.", screen.centerX(), screen.centerY() - 8 * d, p);
-				c.drawText("Instal game atau pilih Opsi > Ganti engine.", screen.centerX(), screen.centerY() + 12 * d, p);
+				c.drawText("Tekan tombol Instal atau Opsi > Instal game.", screen.centerX(), screen.centerY() + 12 * d, p);
 			}
 			// status bar (glass)
 			r.set(screen.left, screen.top, screen.right, gt);
@@ -429,7 +459,7 @@ public class SeLauncherActivity extends AppCompatActivity {
 			c.drawCircle(ok.centerX(), ok.centerY() - ok.height() * 0.18f, ok.width() * 0.3f, p);
 			p.setColor(0xFFFFFFFF); p.setTypeface(Typeface.DEFAULT_BOLD); p.setTextAlign(Paint.Align.CENTER); p.setTextSize(ok.width() * 0.34f);
 			c.drawText("OK", ok.centerX(), ok.centerY() + ok.width() * 0.12f, p);
-			key(c, K_C, "Hapus", 0);
+			key(c, K_C, "Instal", 0);
 			String[] sub = {"", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"};
 			for (int dgt = 1; dgt <= 9; dgt++) key(c, K_NUM + dgt, String.valueOf(dgt), 0);
 			key(c, K_STAR, "*", 0); key(c, K_NUM, "0", 0); key(c, K_POUND, "#", 0);
@@ -482,7 +512,7 @@ public class SeLauncherActivity extends AppCompatActivity {
 				case K_POUND:
 					if (sel < items.size()) EngineChoice.ask(SeLauncherActivity.this, items.get(sel).getTitle(), items.get(sel).getPathExt(), n -> refilter());
 					break;
-				case K_C: sel = 0; break;
+				case K_C: installGame(); return true;
 				default:
 					if (id >= K_NUM && id < K_NUM + 10) {
 						int n = id == K_NUM ? 9 : id - K_NUM - 1;   // 1..9 -> items 0..8, 0 -> item 9

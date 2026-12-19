@@ -60,8 +60,8 @@ public final class GameSkin {
 
 	private static Bitmap cacheSrc; private static String cacheName = "";
 
-	/** Parameters: x, y (-100..100 % shift), zoom (100..400 %), opacity (0..100), blur (0..100), padding left/top/right/bottom (0..45 %), button brightness (0..80). */
-	public static final int[] DEFAULTS = {0, 0, 100, 50, 35, 0, 0, 0, 0, 0};
+	/** Parameters: x, y (-100..100 % shift), zoom (100..400 %), opacity (0..100), blur (0..100), padding left/top/right/bottom (0..45 %), button brightness (0..80), see-through dark level of the game picture (0..60), picture brightness (0..100). */
+	public static final int[] DEFAULTS = {0, 0, 100, 50, 35, 0, 0, 0, 0, 0, 8, 0};
 
 	private static synchronized Bitmap load(File jar, String name) throws Exception {
 		String key = jar.getPath() + "|" + name;
@@ -88,7 +88,7 @@ public final class GameSkin {
 	 */
 	public static Bitmap build(File jar, String name, int mode, int W, int H, int[] p) {
 		try {
-			if (p == null || p.length < 10) p = DEFAULTS;
+			if (p == null || p.length < 12) p = DEFAULTS;
 			if (name == null || name.isEmpty()) {
 				List<Cand> c = candidates(jar);
 				if (c.isEmpty()) return null;
@@ -107,6 +107,10 @@ public final class GameSkin {
 			float cx = area.centerX() + p[0] / 100f * aw / 2f, cy = area.centerY() + p[1] / 100f * ah / 2f;
 			Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
 			paint.setAlpha(Math.max(0, Math.min(255, p[3] * 255 / 100)));
+			if (p[11] > 0) {   // brighten the picture itself
+				float off = p[11] * 2.55f;
+				paint.setColorFilter(new android.graphics.ColorMatrixColorFilter(new float[] {1, 0, 0, 0, off, 0, 1, 0, 0, off, 0, 0, 1, 0, off, 0, 0, 0, 1, 0}));
+			}
 			c.save();
 			c.clipRect(area);
 			if (mode == 1 && p[4] > 0) {   // soft: draw small, stretch back

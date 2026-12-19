@@ -416,7 +416,17 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				frameBuf = new int[w * h];
 				frameBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
 			}
-			if (NativeEngine.nCopyFrame(handle, frameBuf)) frameBmp.setPixels(frameBuf, 0, w, 0, 0, w, h);
+			if (NativeEngine.nCopyFrame(handle, frameBuf)) {
+				EngineSettings st = settings;
+				int t = st != null && st.skin != 0 && !glMode ? st.skinP[10] : 0;
+				if (t > 0) {   // dark pixels of the game picture let the backdrop show through
+					for (int i = 0, n = w * h; i < n; i++) {
+						int px = frameBuf[i], m = Math.max((px >> 16) & 255, Math.max((px >> 8) & 255, px & 255));
+						if (m < t) frameBuf[i] = ((m * 255 / t) << 24) | (px & 0xFFFFFF);
+					}
+				}
+				frameBmp.setPixels(frameBuf, 0, w, 0, 0, w, h);
+			}
 		}
 	}
 
@@ -743,8 +753,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		paused = true;
 		final EngineSettings st = settings;
 		if (st.skin == 0) st.skin = 1;
-		final String[] labels = {"Geser kiri/kanan", "Geser atas/bawah", "Zoom", "Opasiti", "Blur", "Padding kiri", "Padding atas", "Padding kanan", "Padding bawah", "Terang tombol"};
-		final int[] min = {-100, -100, 100, 0, 0, 0, 0, 0, 0, 0}, max = {100, 100, 400, 100, 100, 45, 45, 45, 45, 80};
+		final String[] labels = {"Geser kiri/kanan", "Geser atas/bawah", "Zoom", "Opasiti", "Blur", "Padding kiri", "Padding atas", "Padding kanan", "Padding bawah", "Terang tombol", "Tembus gelap", "Terang gambar"};
+		final int[] min = {-100, -100, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0}, max = {100, 100, 400, 100, 100, 45, 45, 45, 45, 80, 60, 100};
 		final int[] backup = st.skinP.clone();
 		final android.widget.FrameLayout layer = new android.widget.FrameLayout(this);
 		final android.view.ScaleGestureDetector sgd = new android.view.ScaleGestureDetector(this, new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {

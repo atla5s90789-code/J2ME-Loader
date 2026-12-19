@@ -2,6 +2,8 @@ package ru.playsoftware.j2meloader.engine;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
@@ -57,6 +59,7 @@ public class EngineControls extends View {
 		postInvalidate();
 	}
 
+	private boolean se;
 	private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
 	private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
 	private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -86,6 +89,7 @@ public class EngineControls extends View {
 	public EngineControls(Context c) {
 		super(c);
 		theme = EngineTheme.get(c);
+		se = EngineTheme.id(c) == EngineTheme.SE;
 		fill.setStyle(Paint.Style.FILL);
 		stroke.setStyle(Paint.Style.STROKE);
 		stroke.setStrokeWidth(2f);
@@ -113,6 +117,7 @@ public class EngineControls extends View {
 
 	public void applyTheme() {
 		theme = EngineTheme.get(getContext());
+		se = EngineTheme.id(getContext()) == EngineTheme.SE;
 		text.setColor(theme.btnText);
 		invalidate();
 	}
@@ -408,6 +413,7 @@ public class EngineControls extends View {
 			c.drawText(b.label, b.r.centerX(), b.r.centerY() + text.getTextSize() * 0.35f, text);
 			return;
 		}
+		if (se) { drawSeBtn(c, b); return; }
 		fill.setColor(b.pressed ? theme.btnPress : theme.btnFill);
 		stroke.setColor(b.pressed ? theme.btnText : theme.btnStroke);
 		if (b.round) {
@@ -419,6 +425,33 @@ public class EngineControls extends View {
 			c.drawRoundRect(b.r, 14, 14, stroke);
 		}
 		c.drawText(b.label, b.r.centerX(), b.r.centerY() + text.getTextSize() * 0.35f, text);
+	}
+
+	/** Sony Ericsson look: glossy silver keys, orange soft keys / OK, drop shadow. */
+	private void drawSeBtn(Canvas c, Btn b) {
+		boolean orange = b.id.equals("OK") || b.id.equals("L") || b.id.equals("R") || b.id.equals("MENU");
+		float rad = b.round ? Math.min(b.r.width(), b.r.height()) * 0.32f : Math.min(b.r.height() * 0.5f, 18f);
+		int top, bot, txt;
+		if (b.pressed) { top = 0xFFFF9A44; bot = 0xFFD24F00; txt = 0xFFFFFFFF; }
+		else if (orange) { top = 0xFFFFA14D; bot = 0xFFD95A00; txt = 0xFFFFFFFF; }
+		else { top = 0xFFF4F5F7; bot = 0xFFA9ACB2; txt = 0xFF26282C; }
+		fill.setShader(null);
+		fill.setColor(0x66000000);
+		c.drawRoundRect(b.r.left, b.r.top + 3, b.r.right, b.r.bottom + 3, rad, rad, fill);
+		fill.setShader(new LinearGradient(0, b.r.top, 0, b.r.bottom, top, bot, Shader.TileMode.CLAMP));
+		fill.setColor(0xFFFFFFFF);
+		c.drawRoundRect(b.r, rad, rad, fill);
+		fill.setShader(null);
+		fill.setColor(0x55FFFFFF);
+		c.drawRoundRect(b.r.left + 3, b.r.top + 2, b.r.right - 3, b.r.top + b.r.height() * 0.45f, rad * 0.8f, rad * 0.8f, fill);
+		stroke.setColor(b.pressed ? 0xFFFFD2A6 : 0x88FFFFFF);
+		stroke.setStrokeWidth(1.5f);
+		c.drawRoundRect(b.r, rad, rad, stroke);
+		stroke.setStrokeWidth(2f);
+		int old = text.getColor();
+		text.setColor(txt);
+		c.drawText(b.label, b.r.centerX(), b.r.centerY() + text.getTextSize() * 0.35f, text);
+		text.setColor(old);
 	}
 
 	private Btn hit(float x, float y) {

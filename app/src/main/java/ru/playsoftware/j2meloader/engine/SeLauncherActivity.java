@@ -209,6 +209,7 @@ public class SeLauncherActivity extends AppCompatActivity {
 		}
 
 		void grad(Canvas c, RectF rc, float rad, int top, int bot) {
+			p.setColor(0xFFFFFFFF);
 			p.setShader(new LinearGradient(0, rc.top, 0, rc.bottom, top, bot, Shader.TileMode.CLAMP));
 			c.drawRoundRect(rc, rad, rad, p);
 			p.setShader(null);
@@ -273,6 +274,7 @@ public class SeLauncherActivity extends AppCompatActivity {
 					android.graphics.Path cp = new android.graphics.Path();
 					cp.addRoundRect(r, 8 * d, 8 * d, android.graphics.Path.Direction.CW);
 					c.clipPath(cp);
+					p.setColor(0xFFFFFFFF);
 					p.setFilterBitmap(false);
 					c.drawBitmap(bm, null, r, p);
 					p.setFilterBitmap(true);

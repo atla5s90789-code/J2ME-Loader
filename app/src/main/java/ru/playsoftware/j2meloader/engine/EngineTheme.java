@@ -8,6 +8,8 @@ import android.content.SharedPreferences;
 public final class EngineTheme {
 	public static final String[] NAMES = {"Biru terang", "Putih (terang)", "Hijau", "Ungu", "Oranye", "Gelap (lama)", "Sony Ericsson Walkman"};
 
+	public static final int SE = 6;
+
 	public final boolean light;
 	public final int bg, card, text, sub, accent, btnFill, btnPress, btnStroke, btnText;
 
@@ -31,7 +33,7 @@ public final class EngineTheme {
 	}
 
 	public static int id(Context c) {
-		return Math.max(0, Math.min(ALL.length - 1, prefs(c).getInt("theme", 0)));
+		return Math.max(0, Math.min(ALL.length - 1, prefs(c).getInt("theme", SE)));
 	}
 
 	public static void setId(Context c, int id) {
@@ -43,6 +45,7 @@ public final class EngineTheme {
 	}
 
 	public static AlertDialog.Builder builder(Context c) {
+		if (id(c) == SE) return new SeDialog(c);
 		return new AlertDialog.Builder(c, get(c).light ? AlertDialog.THEME_DEVICE_DEFAULT_LIGHT : AlertDialog.THEME_DEVICE_DEFAULT_DARK);
 	}
 }

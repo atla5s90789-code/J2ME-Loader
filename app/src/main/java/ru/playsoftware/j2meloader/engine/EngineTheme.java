@@ -6,7 +6,7 @@ import android.content.SharedPreferences;
 
 /** Colour themes of the engine UI (dialogs, save-state picker, on-screen controls). */
 public final class EngineTheme {
-	public static final String[] NAMES = {"Biru terang", "Putih (terang)", "Hijau", "Ungu", "Oranye", "Gelap (lama)"};
+	public static final String[] NAMES = {"Biru terang", "Putih (terang)", "Hijau", "Ungu", "Oranye", "Gelap (lama)", "Sony Ericsson Walkman"};
 
 	public final boolean light;
 	public final int bg, card, text, sub, accent, btnFill, btnPress, btnStroke, btnText;
@@ -23,6 +23,7 @@ public final class EngineTheme {
 			new EngineTheme(false, 0xFF5B3C9E, 0xFF7C58C8, 0xFFFFFFFF, 0xFFE6DBFA, 0xFFD2B8FF, 0x887C58C8, 0xCCD2B8FF, 0xFFE9DDFF, 0xFFFFFFFF),
 			new EngineTheme(false, 0xFF9A5A1C, 0xFFD0812B, 0xFFFFFFFF, 0xFFFFE6C9, 0xFFFFCB8A, 0x88D0812B, 0xCCFFCB8A, 0xFFFFE3C2, 0xFFFFFFFF),
 			new EngineTheme(false, 0xFF0B1626, 0xFF16304F, 0xFFFFFFFF, 0xFFB0BEC5, 0xFF5CB8FF, 0x6614253F, 0xAA2F9BFF, 0x995CB8FF, 0xFFFFFFFF),
+			new EngineTheme(true, 0xFFE8E9EB, 0xFFFFFFFF, 0xFF222222, 0xFF666666, 0xFFFF6A00, 0xCCE4E5E7, 0xEEFF8A33, 0xFF9A9CA0, 0xFF222222),
 	};
 
 	private static SharedPreferences prefs(Context c) {

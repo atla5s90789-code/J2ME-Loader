@@ -60,8 +60,8 @@ public final class GameSkin {
 
 	private static Bitmap cacheSrc; private static String cacheName = "";
 
-	/** Parameters: x, y (-100..100 % shift), zoom (100..400 %), opacity (0..100), blur (0..100), padding left/top/right/bottom (0..45 %). */
-	public static final int[] DEFAULTS = {0, 0, 100, 50, 35, 0, 0, 0, 0};
+	/** Parameters: x, y (-100..100 % shift), zoom (100..400 %), opacity (0..100), blur (0..100), padding left/top/right/bottom (0..45 %), button brightness (0..80). */
+	public static final int[] DEFAULTS = {0, 0, 100, 50, 35, 0, 0, 0, 0, 0};
 
 	private static synchronized Bitmap load(File jar, String name) throws Exception {
 		String key = jar.getPath() + "|" + name;
@@ -88,7 +88,7 @@ public final class GameSkin {
 	 */
 	public static Bitmap build(File jar, String name, int mode, int W, int H, int[] p) {
 		try {
-			if (p == null || p.length < 9) p = DEFAULTS;
+			if (p == null || p.length < 10) p = DEFAULTS;
 			if (name == null || name.isEmpty()) {
 				List<Cand> c = candidates(jar);
 				if (c.isEmpty()) return null;

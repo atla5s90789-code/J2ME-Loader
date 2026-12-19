@@ -401,9 +401,9 @@ public class EngineControls extends View {
 		if (hasSkin) {   // the game's picture inside the button, with a light tint so the label stays readable
 			float rad = b.round ? Math.min(b.r.width(), b.r.height()) * 0.28f : 14;
 			c.drawRoundRect(b.r, rad, rad, skinFill);
-			fill.setColor(b.pressed ? (theme.btnPress & 0x00FFFFFF) | 0xAA000000 : (theme.btnFill & 0x00FFFFFF) | 0x66000000);
+			fill.setColor(b.pressed ? 0x99FFFFFF : 0x38000000);   // light dark tint; pressed buttons flash
 			c.drawRoundRect(b.r, rad, rad, fill);
-			stroke.setColor(b.pressed ? theme.btnText : theme.btnStroke);
+			stroke.setColor(b.pressed ? 0xFFFFFFFF : 0xB0FFFFFF);   // the outline keeps the button area visible on any picture
 			c.drawRoundRect(b.r, rad, rad, stroke);
 			c.drawText(b.label, b.r.centerX(), b.r.centerY() + text.getTextSize() * 0.35f, text);
 			return;

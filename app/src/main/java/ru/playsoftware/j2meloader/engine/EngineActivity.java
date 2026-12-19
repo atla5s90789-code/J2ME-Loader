@@ -86,6 +86,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				| View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
 				| View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
 		FrameLayout root = new FrameLayout(this);
+		rootView = root;
 		root.setBackgroundColor(Color.BLACK);
 		surface = new SurfaceView(this);
 		surface.getHolder().addCallback(this);
@@ -719,8 +720,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				if (b != null && btnOn) {   // lighter copy for the buttons
 					bt = b.copy(android.graphics.Bitmap.Config.ARGB_8888, true);
 					android.graphics.Canvas cv = new android.graphics.Canvas(bt);
-					android.graphics.Paint lp = new android.graphics.Paint(); lp.setColor(android.graphics.Color.argb(mode == 1 ? 110 : 90, 255, 255, 255));
-					cv.drawRect(0, 0, W, H, lp);
+					if (sp[9] > 0) { android.graphics.Paint lp = new android.graphics.Paint(); lp.setColor(android.graphics.Color.argb(sp[9] * 255 / 100, 255, 255, 255));
+					cv.drawRect(0, 0, W, H, lp); }
 				}
 				final android.graphics.Bitmap btf = bt;
 				runOnUiThread(() -> controls.setButtonSkin(btf));
@@ -731,46 +732,100 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		return skinBmp;
 	}
 
-	/** Sliders for position, zoom, opacity, blur and padding of the backdrop, with a live preview behind the dialog. */
+	private android.view.View adjustUi;
+	private FrameLayout rootView;
+
+	/**
+	 * Adjusts the backdrop without hiding it: a small panel at the bottom, and the picture itself can be dragged
+	 * (one finger = move, two fingers = zoom) on the rest of the screen.
+	 */
 	private void showSkinAdjust() {
 		paused = true;
 		final EngineSettings st = settings;
 		if (st.skin == 0) st.skin = 1;
-		final String[] labels = {"Geser kiri/kanan", "Geser atas/bawah", "Zoom gambar", "Opasiti gambar (gelap ke terang)", "Blur (mode buram)", "Padding kiri", "Padding atas", "Padding kanan", "Padding bawah"};
-		final int[] min = {-100, -100, 100, 0, 0, 0, 0, 0, 0}, max = {100, 100, 400, 100, 100, 45, 45, 45, 45};
+		final String[] labels = {"Geser kiri/kanan", "Geser atas/bawah", "Zoom", "Opasiti", "Blur", "Padding kiri", "Padding atas", "Padding kanan", "Padding bawah", "Terang tombol"};
+		final int[] min = {-100, -100, 100, 0, 0, 0, 0, 0, 0, 0}, max = {100, 100, 400, 100, 100, 45, 45, 45, 45, 80};
 		final int[] backup = st.skinP.clone();
-		android.widget.LinearLayout box = new android.widget.LinearLayout(this);
-		box.setOrientation(android.widget.LinearLayout.VERTICAL);
-		box.setPadding(36, 12, 36, 0);
-		for (int i = 0; i < labels.length; i++) {
-			final int idx = i;
-			final android.widget.TextView tv = new android.widget.TextView(this);
-			tv.setText(labels[i] + ": " + st.skinP[i]);
-			final android.widget.SeekBar sb = new android.widget.SeekBar(this);
+		final android.widget.FrameLayout layer = new android.widget.FrameLayout(this);
+		final android.view.ScaleGestureDetector sgd = new android.view.ScaleGestureDetector(this, new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+			@Override public boolean onScale(android.view.ScaleGestureDetector d) {
+				st.skinP[2] = Math.max(100, Math.min(400, Math.round(st.skinP[2] * d.getScaleFactor())));
+				requestDraw();
+				return true;
+			}
+		});
+		layer.setOnTouchListener(new android.view.View.OnTouchListener() {
+			float lx, ly; int lastN;
+			@Override public boolean onTouch(android.view.View v, android.view.MotionEvent e) {
+				sgd.onTouchEvent(e);
+				int n = e.getPointerCount();
+				if (n == 1 && e.getActionMasked() == android.view.MotionEvent.ACTION_MOVE && lastN == 1) {
+					int W = Math.max(1, layer.getWidth()), H = Math.max(1, layer.getHeight());
+					st.skinP[0] = Math.max(-100, Math.min(100, st.skinP[0] + Math.round((e.getX() - lx) * 200f / W)));
+					st.skinP[1] = Math.max(-100, Math.min(100, st.skinP[1] + Math.round((e.getY() - ly) * 200f / H)));
+					requestDraw();
+				}
+				lx = e.getX(); ly = e.getY(); lastN = n;
+				if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) lastN = 0;
+				return true;
+			}
+		});
+		final android.widget.LinearLayout panel = new android.widget.LinearLayout(this);
+		panel.setOrientation(android.widget.LinearLayout.VERTICAL);
+		panel.setBackgroundColor(0xCC000000);
+		panel.setPadding(24, 10, 24, 10);
+		final int[] cur = {0};
+		final android.widget.TextView tv = new android.widget.TextView(this);
+		tv.setTextColor(0xFFFFFFFF);
+		final android.widget.SeekBar sb = new android.widget.SeekBar(this);
+		final Runnable sync = () -> {
+			int i = cur[0];
+			tv.setText(labels[i] + ": " + st.skinP[i] + "   (seret gambar = geser, 2 jari = zoom)");
+			sb.setOnSeekBarChangeListener(null);
 			sb.setMax(max[i] - min[i]);
 			sb.setProgress(st.skinP[i] - min[i]);
 			sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
 				@Override public void onProgressChanged(android.widget.SeekBar b, int v, boolean user) {
-					st.skinP[idx] = v + min[idx];
-					tv.setText(labels[idx] + ": " + st.skinP[idx]);
+					st.skinP[cur[0]] = v + min[cur[0]];
+					tv.setText(labels[cur[0]] + ": " + st.skinP[cur[0]] + "   (seret gambar = geser, 2 jari = zoom)");
 					if (user) requestDraw();
 				}
 				@Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
 				@Override public void onStopTrackingTouch(android.widget.SeekBar b) { requestDraw(); }
 			});
-			box.addView(tv); box.addView(sb);
+		};
+		android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+		android.widget.LinearLayout chips = new android.widget.LinearLayout(this);
+		for (int i = 0; i < labels.length; i++) {
+			final int idx = i;
+			android.widget.Button bt = new android.widget.Button(this);
+			bt.setText(labels[i]);
+			bt.setAllCaps(false);
+			bt.setTextSize(12);
+			bt.setMinHeight(0); bt.setMinimumHeight(0);
+			bt.setOnClickListener(v -> { cur[0] = idx; sync.run(); });
+			chips.addView(bt);
 		}
-		android.widget.ScrollView sv = new android.widget.ScrollView(this);
-		sv.addView(box);
-		android.app.AlertDialog dlg = EngineTheme.builder(this).setTitle("Atur latar").setView(sv)
-				.setPositiveButton("Simpan", (d, w) -> { st.save(); paused = false; })
-				.setNeutralButton("Reset", (d, w) -> { System.arraycopy(GameSkin.DEFAULTS, 0, st.skinP, 0, st.skinP.length); st.save(); paused = false; requestDraw(); })
-				.setNegativeButton("Batal", (d, w) -> { System.arraycopy(backup, 0, st.skinP, 0, backup.length); paused = false; requestDraw(); })
-				.setOnCancelListener(d -> { System.arraycopy(backup, 0, st.skinP, 0, backup.length); paused = false; requestDraw(); })
-				.create();
-		android.view.Window win = dlg.getWindow();
-		if (win != null) { win.setDimAmount(0f); win.setGravity(android.view.Gravity.BOTTOM); }
-		dlg.show();
+		hs.addView(chips);
+		android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+		final Runnable close = () -> { ((android.view.ViewGroup) layer.getParent()).removeView(layer); adjustUi = null; paused = false; requestDraw(); };
+		android.widget.Button ok = new android.widget.Button(this); ok.setText("Simpan");
+		ok.setOnClickListener(v -> { st.save(); close.run(); });
+		android.widget.Button reset = new android.widget.Button(this); reset.setText("Reset");
+		reset.setOnClickListener(v -> { System.arraycopy(GameSkin.DEFAULTS, 0, st.skinP, 0, st.skinP.length); sync.run(); requestDraw(); });
+		android.widget.Button cancel = new android.widget.Button(this); cancel.setText("Batal");
+		cancel.setOnClickListener(v -> { System.arraycopy(backup, 0, st.skinP, 0, backup.length); close.run(); });
+		for (android.widget.Button bb : new android.widget.Button[] {ok, reset, cancel}) {
+			bb.setLayoutParams(new android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			row.addView(bb);
+		}
+		panel.addView(tv); panel.addView(sb); panel.addView(hs); panel.addView(row);
+		android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM);
+		layer.addView(panel, lp);
+		sync.run();
+		rootView.addView(layer, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		adjustUi = layer;
+		requestDraw();
 	}
 
 	/** Lets the user choose which image of the game is used as the backdrop. */

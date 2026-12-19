@@ -41,7 +41,7 @@ import ru.playsoftware.j2meloader.applist.AppListModel;
  */
 public class SeLauncherActivity extends AppCompatActivity {
 	private SeView view;
-	private ru.playsoftware.j2meloader.applist.AppRepository repo;
+	private ru.playsoftware.j2meloader.appsdb.AppRepository repo;
 	private final List<AppItem> all = new ArrayList<>();
 	private final List<AppItem> items = new ArrayList<>();
 

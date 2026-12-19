@@ -61,7 +61,7 @@ public class SeLauncherActivity extends Activity {
 
 	private void options(final AppItem it) {
 		final boolean isNew = EngineChoice.isNew(this, it.getPathExt());
-		String[] names = {"Mulai", "Ganti engine (sekarang: " + (isNew ? "baru" : "lama") + ")", "Pengaturan engine baru", "Daftar biasa"};
+		String[] names = {"Mulai", "Ganti engine (sekarang: " + (isNew ? "baru" : "lama") + ")", "Pengaturan engine baru", "Daftar biasa (matikan UI ini)"};
 		new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_LIGHT).setTitle(it.getTitle())
 				.setItems(names, (d, which) -> {
 					switch (which) {
@@ -70,7 +70,9 @@ public class SeLauncherActivity extends Activity {
 						case 2:
 							EngineSettings.show(this, it.getPathExt(), it.getTitle(), true, (st, sc) -> { }, null);
 							break;
-						default: finish();
+						default:
+							getSharedPreferences("engine_ui", MODE_PRIVATE).edit().putBoolean("se_default", false).apply();
+							finish();
 					}
 				}).show();
 	}
@@ -233,7 +235,7 @@ public class SeLauncherActivity extends Activity {
 					if (y > getHeight() - softH()) {
 						float x = e.getX();
 						if (x < getWidth() / 3f) { if (sel >= 0 && sel < items.size()) options(items.get(sel)); }
-						else if (x > getWidth() * 2f / 3f) finish();
+						else if (x > getWidth() * 2f / 3f) finishAffinity();
 						else if (sel >= 0 && sel < items.size()) EngineChoice.launch(SeLauncherActivity.this, items.get(sel).getTitle(), items.get(sel).getPathExt());
 						return true;
 					}

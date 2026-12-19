@@ -76,6 +76,9 @@ public class MainActivity extends BaseActivity {
 			if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
 				uri = intent.getData();
 			}
+			if (uri == null && getSharedPreferences("engine_ui", MODE_PRIVATE).getBoolean("se_default", true)) {
+				startActivity(new Intent(this, ru.playsoftware.j2meloader.engine.SeLauncherActivity.class));
+			}
 			AppsListFragment fragment = AppsListFragment.newInstance(uri);
 			getSupportFragmentManager().beginTransaction()
 					.replace(R.id.container, fragment).commit();

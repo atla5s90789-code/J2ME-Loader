@@ -370,6 +370,7 @@ public class AppsListFragment extends Fragment implements MenuProvider {
 		FragmentActivity activity = requireActivity();
 		int itemId = item.getItemId();
 		if (itemId == R.id.action_se_ui) {
+			requireActivity().getSharedPreferences("engine_ui", android.content.Context.MODE_PRIVATE).edit().putBoolean("se_default", true).apply();
 			startActivity(new android.content.Intent(requireActivity(), ru.playsoftware.j2meloader.engine.SeLauncherActivity.class));
 		} else if (itemId == R.id.action_live_log) {
 			startActivity(new Intent(activity, ru.playsoftware.j2meloader.log.LogActivity.class));

@@ -17,7 +17,7 @@ public final class EngineChoice {
 	}
 
 	public static boolean isNew(Context c, String path) {
-		return prefs(c).getBoolean(path, false);
+		return prefs(c).getBoolean(path, true);
 	}
 
 	public static boolean isSet(Context c, String path) {
@@ -49,8 +49,8 @@ public final class EngineChoice {
 				.setTitle(title != null ? title : "Pilih engine")
 				.setMessage("Jalankan game ini dengan engine mana?\n\nEngine baru: save state, rewind, HD 2x/3x, cheat, editor teks, UI Sony Ericsson.\nEngine lama: J2ME-Loader asli.")
 				.setPositiveButton("Engine baru" + (cur ? " (sekarang)" : ""), (d, w) -> { set(c, path, true); if (done != null) done.run(true); })
-				.setNegativeButton("Engine lama" + (!cur && isSet(c, path) ? " (sekarang)" : ""), (d, w) -> { set(c, path, false); if (done != null) done.run(false); })
-				.setOnCancelListener(d -> { if (!isSet(c, path)) set(c, path, false); if (done != null) done.run(isNew(c, path)); })
+				.setNegativeButton("Engine lama" + (!cur ? " (sekarang)" : ""), (d, w) -> { set(c, path, false); if (done != null) done.run(false); })
+				.setOnCancelListener(d -> { if (!isSet(c, path)) set(c, path, true); if (done != null) done.run(isNew(c, path)); })
 				.show();
 	}
 }

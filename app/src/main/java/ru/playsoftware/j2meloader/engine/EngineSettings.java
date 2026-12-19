@@ -34,19 +34,30 @@ public final class EngineSettings {
 	public int[] skinP = GameSkin.DEFAULTS.clone();   // x, y, zoom, opacity, blur, padding l/t/r/b
 	public boolean shaderOn = true, textCapture = true, textApply = true, textAsk = true, textKeepSize = false;
 	public String shader = ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.DEFAULT, shaderParams = "";
-	private final SharedPreferences sp;
+	private final SharedPreferences sp, gp;   // gp: preferences shared by all games
+	public boolean skinGlobal = true;
 
 	public EngineSettings(Context c, String appPath) {
 		sp = c.getSharedPreferences("engine_" + Integer.toHexString(String.valueOf(appPath).hashCode()), Context.MODE_PRIVATE);
+		gp = c.getSharedPreferences("engine_global", Context.MODE_PRIVATE);
 		w = sp.getInt("w", 240); h = sp.getInt("h", 320); scale = sp.getInt("scale", 0);
 		budget = sp.getInt("budget", 0); rewind = sp.getInt("rewind", 1); cpu = sp.getInt("cpu", 1); render3d = sp.getInt("r3d", 0); textFit = sp.getInt("tfit", 1); skin = sp.getInt("skin", 1); skinBtn = sp.getInt("skinBtn", 1);
-		for (int i = 0; i < skinP.length; i++) skinP[i] = sp.getInt("skinP" + i, GameSkin.DEFAULTS[i]); skinImg = sp.getString("skinImg", ""); hd = sp.getInt("hd", 1); speed = sp.getFloat("speed", 1f);
+		skinGlobal = gp.getBoolean("skinGlobal", true);
+		SharedPreferences sk = skinGlobal && gp.contains("skin") ? gp : sp;   // the first game to save in global mode defines the shared values
+		skin = sk.getInt("skin", skin); skinBtn = sk.getInt("skinBtn", skinBtn);
+		for (int i = 0; i < skinP.length; i++) skinP[i] = sk.getInt("skinP" + i, GameSkin.DEFAULTS[i]); skinImg = sp.getString("skinImg", ""); hd = sp.getInt("hd", 1); speed = sp.getFloat("speed", 1f);
 		layout = sp.getString("layout", ""); props = sp.getString("props", "");
 		textCapture = sp.getBoolean("txCap", true); textApply = sp.getBoolean("txApply", true); textAsk = sp.getBoolean("txAsk", true); textKeepSize = sp.getBoolean("txKeep", false);
 		shaderOn = sp.getBoolean("shOn", true); shader = sp.getString("shader", ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.DEFAULT); shaderParams = sp.getString("shParams", "");
 	}
 
 	public void save() {
+		SharedPreferences.Editor ge = gp.edit().putBoolean("skinGlobal", skinGlobal);
+		if (skinGlobal) {
+			ge.putInt("skin", skin).putInt("skinBtn", skinBtn);
+			for (int i = 0; i < skinP.length; i++) ge.putInt("skinP" + i, skinP[i]);
+		}
+		ge.apply();
 		sp.edit().putInt("w", w).putInt("h", h).putInt("scale", scale).putInt("budget", budget)
 				.putInt("r3d", render3d).putInt("tfit", textFit).putInt("skin", skin).putInt("skinBtn", skinBtn).putInt("skinP0", skinP[0]).putInt("skinP1", skinP[1]).putInt("skinP2", skinP[2]).putInt("skinP3", skinP[3]).putInt("skinP4", skinP[4]).putInt("skinP5", skinP[5]).putInt("skinP6", skinP[6]).putInt("skinP7", skinP[7]).putInt("skinP8", skinP[8]).putInt("skinP9", skinP[9]).putInt("skinP10", skinP[10]).putInt("skinP11", skinP[11]).putInt("skinP12", skinP[12]).putString("skinImg", skinImg).putInt("hd", hd).putInt("rewind", rewind).putInt("cpu", cpu).putFloat("speed", speed).putString("layout", layout).putString("props", props)
 				.putBoolean("txCap", textCapture).putBoolean("txApply", textApply).putBoolean("txAsk", textAsk).putBoolean("txKeep", textKeepSize).putBoolean("shOn", shaderOn).putString("shader", shader).putString("shParams", shaderParams).apply();
@@ -91,6 +102,7 @@ public final class EngineSettings {
 		final int oldHd = s.hd;
 		Spinner r3d = row(c, root, "Resolusi 3D (untuk game 3D)", R3D_NAMES, Math.max(0, Math.min(3, s.render3d)));
 		Spinner fitSp = row(c, root, "Rapatkan spasi teks (game yang menggambar huruf per kotak lebar, mis. game China: \"A k u\" jadi \"Aku\"; berlaku setelah game dimulai ulang)", FIT_NAMES, Math.max(0, Math.min(2, s.textFit)));
+		Spinner skinGl = row(c, root, "Pengaturan latar gambar berlaku untuk", new String[] {"Semua game (global)", "Game ini saja"}, s.skinGlobal ? 0 : 1);
 		Spinner skinSp = row(c, root, "Latar gambar per game (diambil dari gambar di dalam game itu sendiri; di belakang layar dan tombol)", SKIN_NAMES, Math.max(0, Math.min(2, s.skin)));
 		Spinner skinBtnSp = row(c, root, "Tombol bergambar (isi tombol memakai gambar game)", new String[] {"Mati (warna tema)", "Aktif"}, Math.max(0, Math.min(1, s.skinBtn)));
 		TextView shl = new TextView(c);
@@ -155,6 +167,7 @@ public final class EngineSettings {
 					s.rewind = rewind.getSelectedItemPosition();
 					s.render3d = r3d.getSelectedItemPosition();
 					s.textFit = fitSp.getSelectedItemPosition();
+					s.skinGlobal = skinGl.getSelectedItemPosition() == 0;
 					s.skin = skinSp.getSelectedItemPosition();
 					s.skinBtn = skinBtnSp.getSelectedItemPosition();
 					s.hd = hdSp.getSelectedItemPosition() + 1;

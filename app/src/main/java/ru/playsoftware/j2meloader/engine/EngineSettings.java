@@ -48,7 +48,7 @@ public final class EngineSettings {
 
 	public void save() {
 		sp.edit().putInt("w", w).putInt("h", h).putInt("scale", scale).putInt("budget", budget)
-				.putInt("r3d", render3d).putInt("tfit", textFit).putInt("skin", skin).putInt("skinBtn", skinBtn).putInt("skinP0", skinP[0]).putInt("skinP1", skinP[1]).putInt("skinP2", skinP[2]).putInt("skinP3", skinP[3]).putInt("skinP4", skinP[4]).putInt("skinP5", skinP[5]).putInt("skinP6", skinP[6]).putInt("skinP7", skinP[7]).putInt("skinP8", skinP[8]).putInt("skinP9", skinP[9]).putInt("skinP10", skinP[10]).putInt("skinP11", skinP[11]).putString("skinImg", skinImg).putInt("hd", hd).putInt("rewind", rewind).putInt("cpu", cpu).putFloat("speed", speed).putString("layout", layout).putString("props", props)
+				.putInt("r3d", render3d).putInt("tfit", textFit).putInt("skin", skin).putInt("skinBtn", skinBtn).putInt("skinP0", skinP[0]).putInt("skinP1", skinP[1]).putInt("skinP2", skinP[2]).putInt("skinP3", skinP[3]).putInt("skinP4", skinP[4]).putInt("skinP5", skinP[5]).putInt("skinP6", skinP[6]).putInt("skinP7", skinP[7]).putInt("skinP8", skinP[8]).putInt("skinP9", skinP[9]).putInt("skinP10", skinP[10]).putInt("skinP11", skinP[11]).putInt("skinP12", skinP[12]).putString("skinImg", skinImg).putInt("hd", hd).putInt("rewind", rewind).putInt("cpu", cpu).putFloat("speed", speed).putString("layout", layout).putString("props", props)
 				.putBoolean("txCap", textCapture).putBoolean("txApply", textApply).putBoolean("txAsk", textAsk).putBoolean("txKeep", textKeepSize).putBoolean("shOn", shaderOn).putString("shader", shader).putString("shParams", shaderParams).apply();
 	}
 

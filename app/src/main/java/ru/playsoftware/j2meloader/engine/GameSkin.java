@@ -61,7 +61,7 @@ public final class GameSkin {
 	private static Bitmap cacheSrc; private static String cacheName = "";
 
 	/** Parameters: x, y (-100..100 % shift), zoom (100..400 %), opacity (0..100), blur (0..100), padding left/top/right/bottom (0..45 %), button brightness (0..80), see-through dark level of the game picture (0..60), picture brightness (0..100). */
-	public static final int[] DEFAULTS = {0, 0, 100, 50, 35, 0, 0, 0, 0, 0, 8, 0};
+	public static final int[] DEFAULTS = {0, 0, 100, 50, 35, 0, 0, 0, 0, 0, 8, 0, 1};
 
 	private static synchronized Bitmap load(File jar, String name) throws Exception {
 		String key = jar.getPath() + "|" + name;
@@ -86,9 +86,9 @@ public final class GameSkin {
 	 * The backdrop bitmap, W x H pixels. mode 1 = soft (blur from p[4]), 2 = sharp. name = "" picks the best candidate.
 	 * Returns null when the JAR has no usable image.
 	 */
-	public static Bitmap build(File jar, String name, int mode, int W, int H, int[] p) {
+	public static Bitmap build(File jar, String name, int mode, int W, int H, int[] p, Rect base) {
 		try {
-			if (p == null || p.length < 12) p = DEFAULTS;
+			if (p == null || p.length < 13) p = DEFAULTS;
 			if (name == null || name.isEmpty()) {
 				List<Cand> c = candidates(jar);
 				if (c.isEmpty()) return null;
@@ -99,7 +99,9 @@ public final class GameSkin {
 			Bitmap out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
 			Canvas c = new Canvas(out);
 			c.drawColor(Color.BLACK);
-			Rect area = new Rect(W * p[5] / 100, H * p[6] / 100, W - W * p[7] / 100, H - H * p[8] / 100);
+			if (base == null || p[12] == 0) base = new Rect(0, 0, W, H);   // p[12]: 0 = whole screen, 1 = only the button panel
+			int bw = base.width(), bh = base.height();
+			Rect area = new Rect(base.left + bw * p[5] / 100, base.top + bh * p[6] / 100, base.right - bw * p[7] / 100, base.bottom - bh * p[8] / 100);
 			int aw = area.width(), ah = area.height();
 			if (aw < 8 || ah < 8) return out;
 			float sc = Math.max(aw / (float) src.getWidth(), ah / (float) src.getHeight()) * Math.max(100, p[2]) / 100f;

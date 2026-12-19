@@ -720,12 +720,16 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		if (st == null || st.skin == 0) { if (skinBmp != null) { skinBmp = null; skinKey = ""; runOnUiThread(() -> controls.setButtonSkin(null)); } return null; }
 		final int W = surface.getWidth(), H = surface.getHeight();
 		if (W <= 0 || H <= 0) return skinBmp;
-		final String key = st.skin + "|" + st.skinImg + "|" + st.skinBtn + "|" + java.util.Arrays.toString(st.skinP) + "|" + W + "x" + H;
+		// the picture belongs to the area outside the game screen (below it, or above when there is more room there)
+		android.graphics.RectF sr = controls.getScreenRect();
+		final android.graphics.Rect base = sr.height() <= 0 ? new android.graphics.Rect(0, 0, W, H)
+				: (H - sr.bottom >= sr.top ? new android.graphics.Rect(0, Math.min(H, Math.round(sr.bottom)), W, H) : new android.graphics.Rect(0, 0, W, Math.max(0, Math.round(sr.top))));
+		final String key = base.flattenToString() + "|" + st.skin + "|" + st.skinImg + "|" + st.skinBtn + "|" + java.util.Arrays.toString(st.skinP) + "|" + W + "x" + H;
 		if (!key.equals(skinKey) && !skinBuilding) {
 			skinBuilding = true;
 			final int mode = st.skin; final String img = st.skinImg; final boolean btnOn = st.skinBtn == 1; final int[] sp = st.skinP.clone();
 			new Thread(() -> {
-				android.graphics.Bitmap b = GameSkin.build(new File(appPath, "res.jar"), img, mode, W, H, sp);
+				android.graphics.Bitmap b = GameSkin.build(new File(appPath, "res.jar"), img, mode, W, H, sp, base);
 				android.graphics.Bitmap bt = null;
 				if (b != null && btnOn) {   // lighter copy for the buttons
 					bt = b.copy(android.graphics.Bitmap.Config.ARGB_8888, true);
@@ -753,8 +757,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		paused = true;
 		final EngineSettings st = settings;
 		if (st.skin == 0) st.skin = 1;
-		final String[] labels = {"Geser kiri/kanan", "Geser atas/bawah", "Zoom", "Opasiti", "Blur", "Padding kiri", "Padding atas", "Padding kanan", "Padding bawah", "Terang tombol", "Tembus gelap", "Terang gambar"};
-		final int[] min = {-100, -100, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0}, max = {100, 100, 400, 100, 100, 45, 45, 45, 45, 80, 60, 100};
+		final String[] labels = {"Geser kiri/kanan", "Geser atas/bawah", "Zoom", "Opasiti", "Blur", "Padding kiri", "Padding atas", "Padding kanan", "Padding bawah", "Terang tombol", "Tembus gelap", "Terang gambar", "Area: 0 semua / 1 panel tombol"};
+		final int[] min = {-100, -100, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, max = {100, 100, 400, 100, 100, 45, 45, 45, 45, 80, 60, 100, 1};
 		final int[] backup = st.skinP.clone();
 		final android.widget.FrameLayout layer = new android.widget.FrameLayout(this);
 		final android.view.ScaleGestureDetector sgd = new android.view.ScaleGestureDetector(this, new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {

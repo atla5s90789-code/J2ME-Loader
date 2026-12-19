@@ -41,6 +41,65 @@ import ru.playsoftware.j2meloader.applist.AppListModel;
  */
 public class SeLauncherActivity extends AppCompatActivity {
 	private SeView view;
+	static final String[] WALL_NAMES = {"Putih - oranye (bawaan)", "Biru langit", "Hijau", "Ungu", "Gelap"};
+	// top, bottom, glow
+	static final int[][] WALL = {
+			{0xFFFFFFFF, 0xFFE2E4E8, 0x55FF6A00},
+			{0xFFF4F9FF, 0xFFBBD7F3, 0x553F7FC4},
+			{0xFFF3FBF6, 0xFFBFE3CC, 0x553FA06E},
+			{0xFFF8F4FF, 0xFFD6C8F0, 0x557C58C8},
+			{0xFF3A3D45, 0xFF0F1013, 0x66FF6A00}};
+	private int wallId;
+	private android.graphics.Bitmap wallBmp;
+	private final androidx.activity.result.ActivityResultLauncher<String> wallPicker = registerForActivityResult(
+			new androidx.activity.result.contract.ActivityResultContracts.GetContent(), this::onWallPicked);
+
+	private java.io.File wallFile() { return new java.io.File(getFilesDir(), "se_wallpaper.img"); }
+
+	private void loadWall() {
+		android.content.SharedPreferences sp = getSharedPreferences("engine_ui", MODE_PRIVATE);
+		wallId = sp.getInt("se_wall", 0);
+		wallBmp = null;
+		if (wallId == -1 && wallFile().exists()) {
+			try { wallBmp = BitmapFactory.decodeFile(wallFile().getAbsolutePath()); } catch (Throwable ignored) { }
+			if (wallBmp == null) wallId = 0;
+		}
+		if (wallId < -1 || wallId >= WALL.length) wallId = 0;
+	}
+
+	private void onWallPicked(android.net.Uri uri) {
+		if (uri == null) return;
+		try {
+			android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+			o.inJustDecodeBounds = true;
+			try (java.io.InputStream in = getContentResolver().openInputStream(uri)) { BitmapFactory.decodeStream(in, null, o); }
+			int ss = 1;
+			while (o.outWidth / ss > 1400 || o.outHeight / ss > 1400) ss *= 2;
+			o.inJustDecodeBounds = false; o.inSampleSize = ss;
+			Bitmap b;
+			try (java.io.InputStream in = getContentResolver().openInputStream(uri)) { b = BitmapFactory.decodeStream(in, null, o); }
+			if (b == null) throw new java.io.IOException("gambar tidak terbaca");
+			try (java.io.FileOutputStream out = new java.io.FileOutputStream(wallFile())) { b.compress(Bitmap.CompressFormat.JPEG, 92, out); }
+			getSharedPreferences("engine_ui", MODE_PRIVATE).edit().putInt("se_wall", -1).apply();
+			loadWall();
+			view.invalidate();
+		} catch (Exception e) {
+			android.widget.Toast.makeText(this, "Gagal memasang wallpaper: " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+		}
+	}
+
+	private void pickWall() {
+		String[] names = new String[WALL_NAMES.length + 1];
+		System.arraycopy(WALL_NAMES, 0, names, 0, WALL_NAMES.length);
+		names[WALL_NAMES.length] = "Gambar dari galeri HP...";
+		new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_LIGHT).setTitle("Wallpaper layar")
+				.setItems(names, (dd, which) -> {
+					if (which == WALL_NAMES.length) { wallPicker.launch("image/*"); return; }
+					getSharedPreferences("engine_ui", MODE_PRIVATE).edit().putInt("se_wall", which).apply();
+					loadWall();
+					view.invalidate();
+				}).show();
+	}
 	private final androidx.activity.result.ActivityResultLauncher<String> pickLauncher = registerForActivityResult(
 			ru.playsoftware.j2meloader.util.FileUtils.getFilePicker(), this::onPicked);
 
@@ -76,6 +135,7 @@ public class SeLauncherActivity extends AppCompatActivity {
 	protected void onCreate(Bundle b) {
 		super.onCreate(b);
 		getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+		loadWall();
 		view = new SeView(this);
 		setContentView(view);
 		view.setFocusable(true);
@@ -108,7 +168,7 @@ public class SeLauncherActivity extends AppCompatActivity {
 	private void options(final int i) {
 		final boolean has = i >= 0 && i < items.size();
 		final AppItem it = has ? items.get(i) : null;
-		String[] names = {"Mulai", "Ganti engine (baru / lama)", "Pengaturan engine baru", "Hapus game", "Daftar game engine lama", "Instal game (.jar / .jad)"};
+		String[] names = {"Mulai", "Ganti engine (baru / lama)", "Pengaturan engine baru", "Hapus game", "Daftar game engine lama", "Instal game (.jar / .jad)", "Ganti wallpaper"};
 		new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_LIGHT).setTitle(has ? it.getTitle() : "Opsi")
 				.setItems(names, (d, which) -> {
 					switch (which) {
@@ -124,6 +184,9 @@ public class SeLauncherActivity extends AppCompatActivity {
 							break;
 						case 5:
 							installGame();
+							break;
+						case 6:
+							pickWall();
 							break;
 						default:
 							getSharedPreferences("engine_ui", MODE_PRIVATE).edit().putBoolean("se_default", false).apply();
@@ -284,13 +347,25 @@ public class SeLauncherActivity extends AppCompatActivity {
 			clip.addRoundRect(r, 13 * d, 13 * d, android.graphics.Path.Direction.CW);
 			c.clipPath(clip);
 			// wallpaper
-			p.setShader(new LinearGradient(0, screen.top, 0, screen.bottom, 0xFFFFFFFF, 0xFFE2E4E8, Shader.TileMode.CLAMP));
-			c.drawRect(screen, p);
-			p.setShader(new RadialGradient(screen.right, screen.bottom, screen.width() * 0.9f, 0x55FF6A00, 0x00FF6A00, Shader.TileMode.CLAMP));
-			c.drawRect(screen, p);
-			p.setShader(new RadialGradient(screen.left, screen.top + barTop(), screen.width() * 0.7f, 0x33FF9A3D, 0x00FF9A3D, Shader.TileMode.CLAMP));
-			c.drawRect(screen, p);
-			p.setShader(null);
+			boolean photo = wallId == -1 && wallBmp != null;
+			if (photo) {
+				float sc = Math.max(screen.width() / wallBmp.getWidth(), screen.height() / wallBmp.getHeight());
+				float bw = wallBmp.getWidth() * sc, bh = wallBmp.getHeight() * sc;
+				r.set(screen.centerX() - bw / 2f, screen.centerY() - bh / 2f, screen.centerX() + bw / 2f, screen.centerY() + bh / 2f);
+				p.setColor(0xFFFFFFFF);
+				c.drawBitmap(wallBmp, null, r, p);
+				p.setColor(0x66FFFFFF);   // scrim so the icon names stay readable
+				c.drawRect(screen, p);
+			} else {
+				int[] w = WALL[Math.max(0, wallId)];
+				p.setShader(new LinearGradient(0, screen.top, 0, screen.bottom, w[0], w[1], Shader.TileMode.CLAMP));
+				c.drawRect(screen, p);
+				p.setShader(new RadialGradient(screen.right, screen.bottom, screen.width() * 0.9f, w[2], w[2] & 0x00FFFFFF, Shader.TileMode.CLAMP));
+				c.drawRect(screen, p);
+				p.setShader(new RadialGradient(screen.left, screen.top + barTop(), screen.width() * 0.7f, (w[2] & 0x00FFFFFF) | 0x33000000, w[2] & 0x00FFFFFF, Shader.TileMode.CLAMP));
+				c.drawRect(screen, p);
+				p.setShader(null);
+			}
 			// grid
 			float cw = cell(), ch = cellH(), gt = gridTop();
 			c.save();
@@ -334,7 +409,7 @@ public class SeLauncherActivity extends AppCompatActivity {
 					String t = it.getTitle() == null || it.getTitle().isEmpty() ? "?" : it.getTitle().substring(0, 1).toUpperCase(Locale.ROOT);
 					c.drawText(t, r.centerX(), r.centerY() + isz * 0.18f, p);
 				}
-				p.setColor(s ? 0xFFFFFFFF : 0xFF33363B);
+				p.setColor(s ? 0xFFFFFFFF : (wallId == 4 ? 0xFFF1F2F4 : 0xFF33363B));
 				p.setTypeface(s ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
 				p.setTextAlign(Paint.Align.CENTER);
 				p.setTextSize(11.5f * d);
@@ -346,7 +421,7 @@ public class SeLauncherActivity extends AppCompatActivity {
 			}
 			c.restore();
 			if (items.isEmpty()) {
-				p.setColor(0xFF555A60); p.setTypeface(Typeface.DEFAULT); p.setTextAlign(Paint.Align.CENTER); p.setTextSize(13 * d);
+				p.setColor(wallId == 4 ? 0xFFE0E2E6 : 0xFF555A60); p.setTypeface(Typeface.DEFAULT); p.setTextAlign(Paint.Align.CENTER); p.setTextSize(13 * d);
 				c.drawText("Belum ada game untuk engine baru.", screen.centerX(), screen.centerY() - 8 * d, p);
 				c.drawText("Tekan tombol Instal atau Opsi > Instal game.", screen.centerX(), screen.centerY() + 12 * d, p);
 			}

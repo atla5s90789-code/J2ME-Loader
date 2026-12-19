@@ -31,6 +31,7 @@ public final class EngineSettings {
 	public int w = 240, h = 320, scale = 0, budget = 0, render3d = 0, textFit = 1, skin = 1, skinBtn = 1, hd = 1, rewind = 1, cpu = 1;   // budget 0 = automatic
 	public float speed = 1f;
 	public String layout = "", props = "", skinImg = "";
+	public int[] skinP = GameSkin.DEFAULTS.clone();   // x, y, zoom, opacity, blur, padding l/t/r/b
 	public boolean shaderOn = true, textCapture = true, textApply = true, textAsk = true, textKeepSize = false;
 	public String shader = ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.DEFAULT, shaderParams = "";
 	private final SharedPreferences sp;
@@ -38,7 +39,8 @@ public final class EngineSettings {
 	public EngineSettings(Context c, String appPath) {
 		sp = c.getSharedPreferences("engine_" + Integer.toHexString(String.valueOf(appPath).hashCode()), Context.MODE_PRIVATE);
 		w = sp.getInt("w", 240); h = sp.getInt("h", 320); scale = sp.getInt("scale", 0);
-		budget = sp.getInt("budget", 0); rewind = sp.getInt("rewind", 1); cpu = sp.getInt("cpu", 1); render3d = sp.getInt("r3d", 0); textFit = sp.getInt("tfit", 1); skin = sp.getInt("skin", 1); skinBtn = sp.getInt("skinBtn", 1); skinImg = sp.getString("skinImg", ""); hd = sp.getInt("hd", 1); speed = sp.getFloat("speed", 1f);
+		budget = sp.getInt("budget", 0); rewind = sp.getInt("rewind", 1); cpu = sp.getInt("cpu", 1); render3d = sp.getInt("r3d", 0); textFit = sp.getInt("tfit", 1); skin = sp.getInt("skin", 1); skinBtn = sp.getInt("skinBtn", 1);
+		for (int i = 0; i < skinP.length; i++) skinP[i] = sp.getInt("skinP" + i, GameSkin.DEFAULTS[i]); skinImg = sp.getString("skinImg", ""); hd = sp.getInt("hd", 1); speed = sp.getFloat("speed", 1f);
 		layout = sp.getString("layout", ""); props = sp.getString("props", "");
 		textCapture = sp.getBoolean("txCap", true); textApply = sp.getBoolean("txApply", true); textAsk = sp.getBoolean("txAsk", true); textKeepSize = sp.getBoolean("txKeep", false);
 		shaderOn = sp.getBoolean("shOn", true); shader = sp.getString("shader", ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.DEFAULT); shaderParams = sp.getString("shParams", "");
@@ -46,7 +48,7 @@ public final class EngineSettings {
 
 	public void save() {
 		sp.edit().putInt("w", w).putInt("h", h).putInt("scale", scale).putInt("budget", budget)
-				.putInt("r3d", render3d).putInt("tfit", textFit).putInt("skin", skin).putInt("skinBtn", skinBtn).putString("skinImg", skinImg).putInt("hd", hd).putInt("rewind", rewind).putInt("cpu", cpu).putFloat("speed", speed).putString("layout", layout).putString("props", props)
+				.putInt("r3d", render3d).putInt("tfit", textFit).putInt("skin", skin).putInt("skinBtn", skinBtn).putInt("skinP0", skinP[0]).putInt("skinP1", skinP[1]).putInt("skinP2", skinP[2]).putInt("skinP3", skinP[3]).putInt("skinP4", skinP[4]).putInt("skinP5", skinP[5]).putInt("skinP6", skinP[6]).putInt("skinP7", skinP[7]).putInt("skinP8", skinP[8]).putString("skinImg", skinImg).putInt("hd", hd).putInt("rewind", rewind).putInt("cpu", cpu).putFloat("speed", speed).putString("layout", layout).putString("props", props)
 				.putBoolean("txCap", textCapture).putBoolean("txApply", textApply).putBoolean("txAsk", textAsk).putBoolean("txKeep", textKeepSize).putBoolean("shOn", shaderOn).putString("shader", shader).putString("shParams", shaderParams).apply();
 	}
 

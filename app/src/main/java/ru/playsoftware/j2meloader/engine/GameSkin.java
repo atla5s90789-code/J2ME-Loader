@@ -58,56 +58,70 @@ public final class GameSkin {
 		return out.size() > 40 ? new ArrayList<>(out.subList(0, 40)) : out;
 	}
 
+	private static Bitmap cacheSrc; private static String cacheName = "";
+
+	/** Parameters: x, y (-100..100 % shift), zoom (100..400 %), opacity (0..100), blur (0..100), padding left/top/right/bottom (0..45 %). */
+	public static final int[] DEFAULTS = {0, 0, 100, 50, 35, 0, 0, 0, 0};
+
+	private static synchronized Bitmap load(File jar, String name) throws Exception {
+		String key = jar.getPath() + "|" + name;
+		if (cacheSrc != null && !cacheSrc.isRecycled() && key.equals(cacheName)) return cacheSrc;
+		Bitmap src = null;
+		if (name.startsWith("file:")) {
+			BitmapFactory.Options o = new BitmapFactory.Options();
+			o.inJustDecodeBounds = true;
+			BitmapFactory.decodeFile(name.substring(5), o);
+			o.inJustDecodeBounds = false;
+			o.inSampleSize = Math.max(1, Math.min(o.outWidth, o.outHeight) / 1500);
+			src = BitmapFactory.decodeFile(name.substring(5), o);
+		} else try (ZipFile z = new ZipFile(jar)) {
+			ZipEntry e = z.getEntry(name);
+			if (e != null) try (InputStream in = z.getInputStream(e)) { src = BitmapFactory.decodeStream(in); }
+		}
+		cacheSrc = src; cacheName = key;
+		return src;
+	}
+
 	/**
-	 * The backdrop bitmap, W x H pixels (cover-fitted). mode 1 = soft and dimmed, 2 = sharp and dimmed.
-	 * name = "" picks the best candidate. Returns null when the JAR has no usable image.
+	 * The backdrop bitmap, W x H pixels. mode 1 = soft (blur from p[4]), 2 = sharp. name = "" picks the best candidate.
+	 * Returns null when the JAR has no usable image.
 	 */
-	public static Bitmap build(File jar, String name, int mode, int W, int H) {
+	public static Bitmap build(File jar, String name, int mode, int W, int H, int[] p) {
 		try {
-			boolean ext = name != null && name.startsWith("file:");
-			if (!ext && (name == null || name.isEmpty())) {
+			if (p == null || p.length < 9) p = DEFAULTS;
+			if (name == null || name.isEmpty()) {
 				List<Cand> c = candidates(jar);
 				if (c.isEmpty()) return null;
 				name = c.get(0).name;
 			}
-			Bitmap src;
-			if (ext) {
-				BitmapFactory.Options o = new BitmapFactory.Options();
-				o.inJustDecodeBounds = true;
-				BitmapFactory.decodeFile(name.substring(5), o);
-				o.inJustDecodeBounds = false;
-				o.inSampleSize = Math.max(1, Math.min(o.outWidth, o.outHeight) / Math.max(1, Math.max(W, H)));
-				src = BitmapFactory.decodeFile(name.substring(5), o);
-			} else try (ZipFile z = new ZipFile(jar)) {
-				ZipEntry e = z.getEntry(name);
-				if (e == null) return null;
-				BitmapFactory.Options o = new BitmapFactory.Options();
-				o.inSampleSize = 1;
-				try (InputStream in = z.getInputStream(e)) { src = BitmapFactory.decodeStream(in, null, o); }
-			}
+			Bitmap src = load(jar, name);
 			if (src == null) return null;
 			Bitmap out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
 			Canvas c = new Canvas(out);
 			c.drawColor(Color.BLACK);
-			float sc = Math.max(W / (float) src.getWidth(), H / (float) src.getHeight());
+			Rect area = new Rect(W * p[5] / 100, H * p[6] / 100, W - W * p[7] / 100, H - H * p[8] / 100);
+			int aw = area.width(), ah = area.height();
+			if (aw < 8 || ah < 8) return out;
+			float sc = Math.max(aw / (float) src.getWidth(), ah / (float) src.getHeight()) * Math.max(100, p[2]) / 100f;
 			int dw = Math.round(src.getWidth() * sc), dh = Math.round(src.getHeight() * sc);
-			Rect dst = new Rect((W - dw) / 2, (H - dh) / 2, (W - dw) / 2 + dw, (H - dh) / 2 + dh);
-			Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
-			if (mode == 1) {   // soft: shrink a lot and stretch back
-				int sw = Math.max(8, W / 14), sh = Math.max(8, H / 14);
+			float cx = area.centerX() + p[0] / 100f * aw / 2f, cy = area.centerY() + p[1] / 100f * ah / 2f;
+			Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+			paint.setAlpha(Math.max(0, Math.min(255, p[3] * 255 / 100)));
+			c.save();
+			c.clipRect(area);
+			if (mode == 1 && p[4] > 0) {   // soft: draw small, stretch back
+				float div = 1f + p[4] * 0.4f;
+				int sw = Math.max(8, Math.round(aw / div)), sh = Math.max(8, Math.round(ah / div));
 				Bitmap small = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
-				float k = Math.max(sw / (float) src.getWidth(), sh / (float) src.getHeight());
-				int tw = Math.round(src.getWidth() * k), th = Math.round(src.getHeight() * k);
-				new Canvas(small).drawBitmap(src, null, new Rect((sw - tw) / 2, (sh - th) / 2, (sw - tw) / 2 + tw, (sh - th) / 2 + th), p);
-				c.drawBitmap(small, null, new Rect(0, 0, W, H), p);
+				float k = sw / (float) aw;
+				new Canvas(small).drawBitmap(src, null, new Rect(Math.round((cx - dw / 2f - area.left) * k), Math.round((cy - dh / 2f - area.top) * k),
+						Math.round((cx + dw / 2f - area.left) * k), Math.round((cy + dh / 2f - area.top) * k)), new Paint(Paint.FILTER_BITMAP_FLAG));
+				c.drawBitmap(small, null, area, paint);
 				small.recycle();
 			} else {
-				c.drawBitmap(src, null, dst, p);
+				c.drawBitmap(src, null, new Rect(Math.round(cx - dw / 2f), Math.round(cy - dh / 2f), Math.round(cx + dw / 2f), Math.round(cy + dh / 2f)), paint);
 			}
-			src.recycle();
-			Paint dim = new Paint();
-			dim.setColor(Color.argb(mode == 1 ? 120 : 140, 0, 0, 0));
-			c.drawRect(0, 0, W, H, dim);
+			c.restore();
 			return out;
 		} catch (Throwable t) {
 			return null;

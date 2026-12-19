@@ -709,14 +709,12 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		if (st == null || st.skin == 0) { if (skinBmp != null) { skinBmp = null; skinKey = ""; runOnUiThread(() -> controls.setButtonSkin(null)); } return null; }
 		final int W = surface.getWidth(), H = surface.getHeight();
 		if (W <= 0 || H <= 0) return skinBmp;
-		final String key = st.skin + "|" + st.skinImg + "|" + st.skinBtn + "|" + W + "x" + H;
+		final String key = st.skin + "|" + st.skinImg + "|" + st.skinBtn + "|" + java.util.Arrays.toString(st.skinP) + "|" + W + "x" + H;
 		if (!key.equals(skinKey) && !skinBuilding) {
 			skinBuilding = true;
-			final int mode = st.skin; final String img = st.skinImg; final boolean btnOn = st.skinBtn == 1;
+			final int mode = st.skin; final String img = st.skinImg; final boolean btnOn = st.skinBtn == 1; final int[] sp = st.skinP.clone();
 			new Thread(() -> {
-				int dv = mode == 1 ? 2 : 1;
-				android.graphics.Bitmap b = GameSkin.build(new File(appPath, "res.jar"), img, mode, W / dv, H / dv);
-				if (b != null && dv != 1) { android.graphics.Bitmap big = android.graphics.Bitmap.createScaledBitmap(b, W, H, true); if (big != b) b.recycle(); b = big; }
+				android.graphics.Bitmap b = GameSkin.build(new File(appPath, "res.jar"), img, mode, W, H, sp);
 				android.graphics.Bitmap bt = null;
 				if (b != null && btnOn) {   // lighter copy for the buttons
 					bt = b.copy(android.graphics.Bitmap.Config.ARGB_8888, true);
@@ -731,6 +729,48 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 			}, "GameSkin").start();
 		}
 		return skinBmp;
+	}
+
+	/** Sliders for position, zoom, opacity, blur and padding of the backdrop, with a live preview behind the dialog. */
+	private void showSkinAdjust() {
+		paused = true;
+		final EngineSettings st = settings;
+		if (st.skin == 0) st.skin = 1;
+		final String[] labels = {"Geser kiri/kanan", "Geser atas/bawah", "Zoom gambar", "Opasiti gambar (gelap ke terang)", "Blur (mode buram)", "Padding kiri", "Padding atas", "Padding kanan", "Padding bawah"};
+		final int[] min = {-100, -100, 100, 0, 0, 0, 0, 0, 0}, max = {100, 100, 400, 100, 100, 45, 45, 45, 45};
+		final int[] backup = st.skinP.clone();
+		android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+		box.setOrientation(android.widget.LinearLayout.VERTICAL);
+		box.setPadding(36, 12, 36, 0);
+		for (int i = 0; i < labels.length; i++) {
+			final int idx = i;
+			final android.widget.TextView tv = new android.widget.TextView(this);
+			tv.setText(labels[i] + ": " + st.skinP[i]);
+			final android.widget.SeekBar sb = new android.widget.SeekBar(this);
+			sb.setMax(max[i] - min[i]);
+			sb.setProgress(st.skinP[i] - min[i]);
+			sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+				@Override public void onProgressChanged(android.widget.SeekBar b, int v, boolean user) {
+					st.skinP[idx] = v + min[idx];
+					tv.setText(labels[idx] + ": " + st.skinP[idx]);
+					if (user) requestDraw();
+				}
+				@Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
+				@Override public void onStopTrackingTouch(android.widget.SeekBar b) { requestDraw(); }
+			});
+			box.addView(tv); box.addView(sb);
+		}
+		android.widget.ScrollView sv = new android.widget.ScrollView(this);
+		sv.addView(box);
+		android.app.AlertDialog dlg = EngineTheme.builder(this).setTitle("Atur latar").setView(sv)
+				.setPositiveButton("Simpan", (d, w) -> { st.save(); paused = false; })
+				.setNeutralButton("Reset", (d, w) -> { System.arraycopy(GameSkin.DEFAULTS, 0, st.skinP, 0, st.skinP.length); st.save(); paused = false; requestDraw(); })
+				.setNegativeButton("Batal", (d, w) -> { System.arraycopy(backup, 0, st.skinP, 0, backup.length); paused = false; requestDraw(); })
+				.setOnCancelListener(d -> { System.arraycopy(backup, 0, st.skinP, 0, backup.length); paused = false; requestDraw(); })
+				.create();
+		android.view.Window win = dlg.getWindow();
+		if (win != null) { win.setDimAmount(0f); win.setGravity(android.view.Gravity.BOTTOM); }
+		dlg.show();
 	}
 
 	/** Lets the user choose which image of the game is used as the backdrop. */
@@ -756,6 +796,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 					paused = false;
 					requestDraw();
 				})
+				.setPositiveButton("Atur posisi/opasiti/padding", (d, w) -> showSkinAdjust())
 				.setNeutralButton("Matikan latar", (d, w) -> { settings.skin = 0; settings.save(); skinBmp = null; skinKey = ""; controls.setButtonSkin(null); paused = false; requestDraw(); })
 				.setNegativeButton("Batal", (d, w) -> paused = false).setOnCancelListener(d -> paused = false).show();
 	}

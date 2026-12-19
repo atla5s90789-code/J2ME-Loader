@@ -41,6 +41,7 @@ import ru.playsoftware.j2meloader.applist.AppListModel;
  */
 public class SeLauncherActivity extends AppCompatActivity {
 	private SeView view;
+	private ru.playsoftware.j2meloader.applist.AppRepository repo;
 	private final List<AppItem> all = new ArrayList<>();
 	private final List<AppItem> items = new ArrayList<>();
 
@@ -52,8 +53,9 @@ public class SeLauncherActivity extends AppCompatActivity {
 		setContentView(view);
 		view.setFocusable(true);
 		AppListModel model = new ViewModelProvider(this).get(AppListModel.class);
-		if (model.getAppRepository() != null)
-			model.getAppRepository().observeApps(this, list -> {
+		repo = model.getAppRepository();
+		if (repo != null)
+			repo.observeApps(this, list -> {
 				all.clear();
 				if (list != null) all.addAll(list);
 				refilter();
@@ -79,7 +81,7 @@ public class SeLauncherActivity extends AppCompatActivity {
 	private void options(final int i) {
 		final boolean has = i >= 0 && i < items.size();
 		final AppItem it = has ? items.get(i) : null;
-		String[] names = {"Mulai", "Ganti engine (baru / lama)", "Pengaturan engine baru", "Daftar game engine lama"};
+		String[] names = {"Mulai", "Ganti engine (baru / lama)", "Pengaturan engine baru", "Hapus game", "Daftar game engine lama"};
 		new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_LIGHT).setTitle(has ? it.getTitle() : "Opsi")
 				.setItems(names, (d, which) -> {
 					switch (which) {
@@ -90,11 +92,28 @@ public class SeLauncherActivity extends AppCompatActivity {
 						case 2:
 							if (has) EngineSettings.show(this, it.getPathExt(), it.getTitle(), true, (st, sc) -> { }, null);
 							break;
+						case 3:
+							if (has) confirmDelete(it);
+							break;
 						default:
 							getSharedPreferences("engine_ui", MODE_PRIVATE).edit().putBoolean("se_default", false).apply();
 							finish();
 					}
 				}).show();
+	}
+
+	private void confirmDelete(final AppItem it) {
+		new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_LIGHT)
+				.setTitle("Hapus game")
+				.setMessage("Hapus \"" + it.getTitle() + "\" beserta datanya?")
+				.setPositiveButton("Hapus", (d, w) -> {
+					ru.playsoftware.j2meloader.util.AppUtils.deleteApp(it);
+					if (repo != null) repo.delete(it);
+					all.remove(it);
+					refilter();
+				})
+				.setNegativeButton("Batal", null)
+				.show();
 	}
 
 	@Override

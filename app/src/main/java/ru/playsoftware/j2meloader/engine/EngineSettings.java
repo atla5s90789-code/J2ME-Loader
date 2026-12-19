@@ -26,9 +26,10 @@ public final class EngineSettings {
 	public static final String[] HD_NAMES = {"1x (asli)", "2x (HD)", "3x (HD, berat)"};
 	public static final String[] SKIN_NAMES = {"Mati (hitam polos)", "Gambar game, buram (otomatis)", "Gambar game, tajam (otomatis)"};
 	public static final String[] FIT_NAMES = {"Mati", "Otomatis (disarankan)", "Selalu rapatkan"};
+	public static final String[] KP_NAMES = {"Otomatis (sembunyi untuk game layar sentuh besar)", "Selalu tampil", "Selalu sembunyi (layar penuh)"};
 	public static final String[] R3D_NAMES = {"Otomatis (disarankan)", "100% (tajam)", "50% (ringan)", "33% (paling ringan)"};
 
-	public int w = 240, h = 320, scale = 0, budget = 0, render3d = 0, textFit = 1, skin = 1, skinBtn = 1, hd = 1, rewind = 1, cpu = 1;   // budget 0 = automatic
+	public int w = 240, h = 320, scale = 0, budget = 0, render3d = 0, textFit = 1, skin = 1, skinBtn = 1, hd = 1, rewind = 1, cpu = 1, keypad = 0;   // budget 0 = automatic
 	public float speed = 1f;
 	public String layout = "", props = "", skinImg = "";
 	public int[] skinP = GameSkin.DEFAULTS.clone();   // x, y, zoom, opacity, blur, padding l/t/r/b
@@ -41,7 +42,7 @@ public final class EngineSettings {
 		sp = c.getSharedPreferences("engine_" + Integer.toHexString(String.valueOf(appPath).hashCode()), Context.MODE_PRIVATE);
 		gp = c.getSharedPreferences("engine_global", Context.MODE_PRIVATE);
 		w = sp.getInt("w", 240); h = sp.getInt("h", 320); scale = sp.getInt("scale", 0);
-		budget = sp.getInt("budget", 0); rewind = sp.getInt("rewind", 1); cpu = sp.getInt("cpu", 1); render3d = sp.getInt("r3d", 0); textFit = sp.getInt("tfit", 1); skin = sp.getInt("skin", 1); skinBtn = sp.getInt("skinBtn", 1);
+		budget = sp.getInt("budget", 0); rewind = sp.getInt("rewind", 1); cpu = sp.getInt("cpu", 1); keypad = sp.getInt("kp", 0); render3d = sp.getInt("r3d", 0); textFit = sp.getInt("tfit", 1); skin = sp.getInt("skin", 1); skinBtn = sp.getInt("skinBtn", 1);
 		skinGlobal = gp.getBoolean("skinGlobal", true);
 		SharedPreferences sk = skinGlobal && gp.contains("skin") ? gp : sp;   // the first game to save in global mode defines the shared values
 		skin = sk.getInt("skin", skin); skinBtn = sk.getInt("skinBtn", skinBtn);
@@ -59,7 +60,7 @@ public final class EngineSettings {
 		}
 		ge.apply();
 		sp.edit().putInt("w", w).putInt("h", h).putInt("scale", scale).putInt("budget", budget)
-				.putInt("r3d", render3d).putInt("tfit", textFit).putInt("skin", skin).putInt("skinBtn", skinBtn).putInt("skinP0", skinP[0]).putInt("skinP1", skinP[1]).putInt("skinP2", skinP[2]).putInt("skinP3", skinP[3]).putInt("skinP4", skinP[4]).putInt("skinP5", skinP[5]).putInt("skinP6", skinP[6]).putInt("skinP7", skinP[7]).putInt("skinP8", skinP[8]).putInt("skinP9", skinP[9]).putInt("skinP10", skinP[10]).putInt("skinP11", skinP[11]).putInt("skinP12", skinP[12]).putString("skinImg", skinImg).putInt("hd", hd).putInt("rewind", rewind).putInt("cpu", cpu).putFloat("speed", speed).putString("layout", layout).putString("props", props)
+				.putInt("r3d", render3d).putInt("tfit", textFit).putInt("skin", skin).putInt("skinBtn", skinBtn).putInt("skinP0", skinP[0]).putInt("skinP1", skinP[1]).putInt("skinP2", skinP[2]).putInt("skinP3", skinP[3]).putInt("skinP4", skinP[4]).putInt("skinP5", skinP[5]).putInt("skinP6", skinP[6]).putInt("skinP7", skinP[7]).putInt("skinP8", skinP[8]).putInt("skinP9", skinP[9]).putInt("skinP10", skinP[10]).putInt("skinP11", skinP[11]).putInt("skinP12", skinP[12]).putString("skinImg", skinImg).putInt("hd", hd).putInt("rewind", rewind).putInt("cpu", cpu).putInt("kp", keypad).putFloat("speed", speed).putString("layout", layout).putString("props", props)
 				.putBoolean("txCap", textCapture).putBoolean("txApply", textApply).putBoolean("txAsk", textAsk).putBoolean("txKeep", textKeepSize).putBoolean("shOn", shaderOn).putString("shader", shader).putString("shParams", shaderParams).apply();
 	}
 
@@ -97,6 +98,7 @@ public final class EngineSettings {
 		for (int i = 0; i < BUDGETS.length; i++) bd[i + 1] = BUDGETS[i] + " ms per frame" + (BUDGETS[i] == 14 ? " (normal)" : "");
 		Spinner budget = row(c, root, "Jatah CPU interpreter (lebih besar = lebih cepat, lebih boros)", bd, s.budget == 0 ? 0 : indexOf(BUDGETS, s.budget, 1) + 1);
 		Spinner cpu = row(c, root, "Optimasi CPU (selain interpreter)", CPU_NAMES, Math.max(0, Math.min(2, s.cpu)));
+		Spinner kpSp = row(c, root, "Keypad virtual (D-pad, tombol, angka)", KP_NAMES, Math.max(0, Math.min(2, s.keypad)));
 		Spinner rewind = row(c, root, "Rewind (mundur waktu)", REWIND_NAMES, s.rewind == 0 ? 0 : 1);
 		Spinner hdSp = row(c, root, "Resolusi grafis HD (2D + 3D dirender lebih besar; berlaku setelah game dimulai ulang)", HD_NAMES, Math.max(0, Math.min(2, s.hd - 1)));
 		final int oldHd = s.hd;
@@ -164,6 +166,7 @@ public final class EngineSettings {
 					int bi = budget.getSelectedItemPosition();
 					s.budget = bi == 0 ? 0 : BUDGETS[bi - 1];
 					s.cpu = cpu.getSelectedItemPosition();
+					s.keypad = kpSp.getSelectedItemPosition();
 					s.rewind = rewind.getSelectedItemPosition();
 					s.render3d = r3d.getSelectedItemPosition();
 					s.textFit = fitSp.getSelectedItemPosition();

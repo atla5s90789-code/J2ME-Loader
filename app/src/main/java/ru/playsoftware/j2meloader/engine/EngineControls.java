@@ -59,7 +59,14 @@ public class EngineControls extends View {
 		postInvalidate();
 	}
 
-	private boolean se;
+	private boolean se, keypadHidden;
+
+	public void setKeypadHidden(boolean hidden) {
+		keypadHidden = hidden;
+		post(() -> { layoutButtons(getWidth(), getHeight()); invalidate(); });
+	}
+
+	private boolean vis(Btn b) { return !keypadHidden || b.id.equals("MENU"); }
 	private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
 	private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
 	private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -327,6 +334,12 @@ public class EngineControls extends View {
 			if (land) { sw = w * 0.6f; sh = h; sx = (w - sw) / 2f; sy = 0; }
 			else { sw = w; sh = h * 0.62f; sx = 0; sy = 0; }
 		}
+		if (keypadHidden) {
+			if (scaleMode == 1) { sw = w; sh = h; }
+			else if (w / (float) h > aspect) { sh = h; sw = sh * aspect; }
+			else { sw = w; sh = sw / aspect; }
+			sx = (w - sw) / 2f; sy = (h - sh) / 2f;
+		}
 		synchronized (screenRect) {
 			screenRect.set(sx, sy, sx + sw, sy + sh);
 		}
@@ -368,6 +381,7 @@ public class EngineControls extends View {
 		}
 		for (Btn b : buttons) applyCustom(b, w, h);
 		for (Btn b : numpad) applyCustom(b, w, h);
+		if (keypadHidden) find("MENU").r.set(6, 6, 6 + bw * 0.8f, 6 + bh);
 		editDone.set(w / 2f - u * 0.33f, h * 0.45f, w / 2f - u * 0.02f, h * 0.45f + u * 0.1f);
 		editReset.set(w / 2f + u * 0.02f, h * 0.45f, w / 2f + u * 0.33f, h * 0.45f + u * 0.1f);
 		editPad.set(w / 2f - u * 0.16f, h * 0.45f + u * 0.12f, w / 2f + u * 0.16f, h * 0.45f + u * 0.22f);
@@ -381,12 +395,14 @@ public class EngineControls extends View {
 			fill.setColor(0x33000000);
 			c.drawRect(0, 0, getWidth(), getHeight(), fill);
 		}
+		if (se && !hasSkin && !keypadHidden && !showNumpad) drawRing(c);
 		for (Btn b : buttons) {
+			if (!vis(b)) continue;
 			if (showNumpad && (b.id.equals("^") || b.id.equals("v") || b.id.equals("<") || b.id.equals(">") || b.id.equals("OK")))
 				continue;
 			drawBtn(c, b);
 		}
-		if (showNumpad) for (Btn b : numpad) drawBtn(c, b);
+		if (showNumpad && !keypadHidden) for (Btn b : numpad) drawBtn(c, b);
 		if (editMode) {
 			fill.setColor(0xDD000000);
 			c.drawRoundRect(editDone, 14, 14, fill); c.drawRoundRect(editReset, 14, 14, fill); c.drawRoundRect(editPad, 14, 14, fill);
@@ -427,8 +443,53 @@ public class EngineControls extends View {
 		c.drawText(b.label, b.r.centerX(), b.r.centerY() + text.getTextSize() * 0.35f, text);
 	}
 
+	/** Round silver ring behind the four direction keys, same as the launcher keypad. */
+	private void drawRing(Canvas c) {
+		Btn up = find("^"), dn = find("v"), lf = find("<"), rt = find(">");
+		float cx = (lf.r.right + rt.r.left) / 2f, cy = (up.r.bottom + dn.r.top) / 2f;
+		float R = Math.max(cx - lf.r.left, cy - up.r.top);
+		fill.setShader(null);
+		fill.setColor(0x66000000);
+		c.drawCircle(cx, cy + 3, R, fill);
+		fill.setShader(new LinearGradient(0, cy - R, 0, cy + R, 0xFFE9EAEC, 0xFF9A9DA3, Shader.TileMode.CLAMP));
+		fill.setColor(0xFFFFFFFF);
+		c.drawCircle(cx, cy, R, fill);
+		fill.setShader(null);
+	}
+
 	/** Sony Ericsson look: glossy silver keys, orange soft keys / OK, drop shadow. */
 	private void drawSeBtn(Canvas c, Btn b) {
+		if (b.id.equals("^") || b.id.equals("v") || b.id.equals("<") || b.id.equals(">")) {
+			if (b.pressed) {
+				fill.setShader(null);
+				fill.setColor(0xCCFF6A00);
+				c.drawRoundRect(b.r, 16, 16, fill);
+			}
+			fill.setShader(null);
+			fill.setColor(0xFF2A2C30);
+			float cx = b.r.centerX(), cy = b.r.centerY(), s2 = Math.min(b.r.width(), b.r.height()) * 0.22f;
+			int dx = b.id.equals("<") ? -1 : b.id.equals(">") ? 1 : 0, dy = b.id.equals("^") ? -1 : b.id.equals("v") ? 1 : 0;
+			android.graphics.Path pa = new android.graphics.Path();
+			if (dx == 0) { pa.moveTo(cx, cy + dy * s2 * 1.2f); pa.lineTo(cx - s2 * 1.4f, cy - dy * s2 * 0.9f); pa.lineTo(cx + s2 * 1.4f, cy - dy * s2 * 0.9f); }
+			else { pa.moveTo(cx + dx * s2 * 1.2f, cy); pa.lineTo(cx - dx * s2 * 0.9f, cy - s2 * 1.4f); pa.lineTo(cx - dx * s2 * 0.9f, cy + s2 * 1.4f); }
+			pa.close();
+			c.drawPath(pa, fill);
+			return;
+		}
+		if (b.id.equals("OK")) {
+			float rr = Math.min(b.r.width(), b.r.height()) / 2f;
+			fill.setShader(new LinearGradient(0, b.r.top, 0, b.r.bottom, b.pressed ? 0xFFFF9A44 : 0xFFFF8A33, b.pressed ? 0xFFE05A00 : 0xFFC94700, Shader.TileMode.CLAMP));
+			fill.setColor(0xFFFFFFFF);
+			c.drawCircle(b.r.centerX(), b.r.centerY(), rr, fill);
+			fill.setShader(null);
+			fill.setColor(0x44FFFFFF);
+			c.drawCircle(b.r.centerX(), b.r.centerY() - rr * 0.3f, rr * 0.55f, fill);
+			int old0 = text.getColor();
+			text.setColor(0xFFFFFFFF);
+			c.drawText(b.label, b.r.centerX(), b.r.centerY() + text.getTextSize() * 0.35f, text);
+			text.setColor(old0);
+			return;
+		}
 		boolean orange = b.id.equals("OK") || b.id.equals("L") || b.id.equals("R") || b.id.equals("MENU");
 		float rad = b.round ? Math.min(b.r.width(), b.r.height()) * 0.32f : Math.min(b.r.height() * 0.5f, 18f);
 		int top, bot, txt;
@@ -455,8 +516,9 @@ public class EngineControls extends View {
 	}
 
 	private Btn hit(float x, float y) {
-		if (showNumpad) for (Btn b : numpad) if (b.r.contains(x, y)) return b;
+		if (showNumpad && !keypadHidden) for (Btn b : numpad) if (b.r.contains(x, y)) return b;
 		for (Btn b : buttons) {
+			if (!vis(b)) continue;
 			if (showNumpad && (b.id.equals("^") || b.id.equals("v") || b.id.equals("<") || b.id.equals(">") || b.id.equals("OK")))
 				continue;
 			if (b.r.contains(x, y)) return b;

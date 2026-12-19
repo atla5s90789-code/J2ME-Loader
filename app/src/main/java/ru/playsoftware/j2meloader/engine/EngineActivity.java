@@ -669,6 +669,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		NativeEngine.nSetTextFit(s.textFit);
 		NativeEngine.nSetHd(s.hd);
 		controls.setScaleMode(s.scale);
+		controls.setKeypadHidden(s.keypad == 2 || (s.keypad == 0 && s.w >= 360 && s.h >= 640));
 		applyShader(s);
 		textReload = true;
 	}

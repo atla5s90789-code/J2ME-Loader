@@ -13,6 +13,9 @@
         android:id="@+id/action_context_engine"
         android:title="Play with new engine (beta: save state, rewind)" />
     <item
+        android:id="@+id/action_context_engine_choice"
+        android:title="Ganti engine (baru / lama)" />
+    <item
         android:id="@+id/action_context_reinstall"
         android:title="@string/action_reinstall" />
     <item

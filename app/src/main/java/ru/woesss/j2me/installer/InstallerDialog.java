@@ -263,11 +263,13 @@ public class InstallerDialog extends DialogFragment {
 			if (drawable != null) mDialog.setIcon(drawable);
 			btnOk.setText(R.string.START_CMD);
 			btnOk.setOnClickListener(v -> {
-				Config.startApp(v.getContext(), app.getTitle(), app.getPathExt(), false);
+				ru.playsoftware.j2meloader.engine.EngineChoice.launch(v.getContext(), app.getTitle(), app.getPathExt());
 				dismiss();
 			});
 			btnClose.setText(R.string.close);
 			showButtons();
+			if (!ru.playsoftware.j2meloader.engine.EngineChoice.isSet(requireContext(), app.getPathExt()))
+				ru.playsoftware.j2meloader.engine.EngineChoice.ask(requireContext(), app.getTitle(), app.getPathExt(), null);
 			return;
 		}
 		Descriptor nd = installer.getNewDescriptor();

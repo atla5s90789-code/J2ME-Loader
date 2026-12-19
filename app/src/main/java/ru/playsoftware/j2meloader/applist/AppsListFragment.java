@@ -285,6 +285,8 @@ public class AppsListFragment extends Fragment implements MenuProvider {
 				engine.putExtra(ru.playsoftware.j2meloader.util.Constants.KEY_MIDLET_NAME, appItem.getTitle());
 				startActivity(engine);
 			}, null);
+		} else if (itemId == R.id.action_context_engine_choice) {
+			ru.playsoftware.j2meloader.engine.EngineChoice.ask(requireActivity(), appItem.getTitle(), appItem.getPathExt(), null);
 		} else if (itemId == R.id.action_context_reinstall) {
 			InstallerDialog.newInstance(appItem.getId()).show(getParentFragmentManager(), "installer");
 		} else if (itemId == R.id.action_context_delete) {
@@ -367,7 +369,9 @@ public class AppsListFragment extends Fragment implements MenuProvider {
 	public boolean onMenuItemSelected(MenuItem item) {
 		FragmentActivity activity = requireActivity();
 		int itemId = item.getItemId();
-		if (itemId == R.id.action_live_log) {
+		if (itemId == R.id.action_se_ui) {
+			startActivity(new android.content.Intent(requireActivity(), ru.playsoftware.j2meloader.engine.SeLauncherActivity.class));
+		} else if (itemId == R.id.action_live_log) {
 			startActivity(new Intent(activity, ru.playsoftware.j2meloader.log.LogActivity.class));
 		} else if (itemId == R.id.action_about) {
 			AboutDialogFragment aboutDialogFragment = new AboutDialogFragment();

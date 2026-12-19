@@ -24,6 +24,11 @@
         android:orderInCategory="2">
     </item>
     <item
+        android:id="@+id/action_se_ui"
+        android:title="UI Sony Ericsson (engine baru)"
+        app:showAsAction="never"
+        android:orderInCategory="1" />
+    <item
         android:id="@+id/action_live_log"
         android:title="Live log"
         app:showAsAction="never"

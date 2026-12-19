@@ -128,7 +128,7 @@ class AppsListAdapter extends ListAdapter<AppItem, AppsListAdapter.AppViewHolder
 				AppsListAdapter adapter = (AppsListAdapter) getBindingAdapter();
 				if (adapter != null) {
 					AppItem item = adapter.getItem(getLayoutPosition());
-					Config.startApp(v.getContext(), item.getTitle(), item.getPathExt(), false);
+					ru.playsoftware.j2meloader.engine.EngineChoice.launch(v.getContext(), item.getTitle(), item.getPathExt());
 				}
 			});
 			itemView.setOnCreateContextMenuListener(contextMenuListener);

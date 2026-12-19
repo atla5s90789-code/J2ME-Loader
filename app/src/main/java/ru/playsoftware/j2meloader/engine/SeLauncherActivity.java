@@ -1,6 +1,5 @@
 package ru.playsoftware.j2meloader.engine;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
@@ -21,6 +20,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
 
+import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 
 import java.text.SimpleDateFormat;
@@ -34,7 +34,7 @@ import ru.playsoftware.j2meloader.applist.AppItem;
 import ru.playsoftware.j2meloader.applist.AppListModel;
 
 /** Game menu in the style of a Sony Ericsson Walkman phone (W800/W810): grid of icons, orange highlight, soft keys. */
-public class SeLauncherActivity extends Activity {
+public class SeLauncherActivity extends AppCompatActivity {
 	private SeView view;
 	private final List<AppItem> items = new ArrayList<>();
 
@@ -44,9 +44,9 @@ public class SeLauncherActivity extends Activity {
 		getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
 		view = new SeView(this);
 		setContentView(view);
-		AppListModel model = new ViewModelProvider((androidx.lifecycle.ViewModelStoreOwner) this).get(AppListModel.class);
+		AppListModel model = new ViewModelProvider(this).get(AppListModel.class);
 		if (model.getAppRepository() != null)
-			model.getAppRepository().observeApps((androidx.lifecycle.LifecycleOwner) this, list -> {
+			model.getAppRepository().observeApps(this, list -> {
 				items.clear();
 				if (list != null) items.addAll(list);
 				view.invalidate();

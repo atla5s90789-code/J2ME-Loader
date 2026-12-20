@@ -36,7 +36,7 @@ struct Engine {
 	JavaVM* jvm = nullptr;
 	jobject host = nullptr;
 	JNIEnv* env = nullptr;   // valid during a native call (all callbacks are synchronous)
-	jmethodID mDecImg, mPrompt, mGlyph, mDecode, mEncode, mLog, mAOpen, mAPlay, mAStop, mAClose, mAVol, mAPlaying;
+	jmethodID mDecImg, mPrompt, mGlyph, mDecode, mEncode, mLog, mAOpen, mAPlay, mAStop, mAClose, mAVol, mAPlaying, mHostCall;
 	bool started = false;
 	// memory search
 	int msize = 4; std::vector<u4> maddr; std::vector<i4> mprev;
@@ -150,6 +150,7 @@ FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmid
 	e->mLog = env->GetMethodID(hc, "log", "(ILjava/lang/String;)V");
 	e->mDecImg = env->GetMethodID(hc, "decodeImage", "([B)[I");
 	e->mPrompt = env->GetMethodID(hc, "prompt", "(Ljava/lang/String;Ljava/lang/String;II)Ljava/lang/String;");
+	e->mHostCall = env->GetMethodID(hc, "hostCall", "(Ljava/lang/String;[B)[B");
 	e->mAOpen = env->GetMethodID(hc, "audioOpen", "([BLjava/lang/String;)I");
 	e->mAPlay = env->GetMethodID(hc, "audioPlay", "(II)V");
 	e->mAStop = env->GetMethodID(hc, "audioStop", "(I)V");
@@ -231,6 +232,36 @@ FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmid
 			if (k.compare(4, 4, "URL-") == 0 || k.compare(4, 4, "IGP-") == 0) return "";
 			f = false; return "";
 		}
+		if (k == "microedition.location.version") return "1.0";
+		if (k == "microedition.io.file.FileConnection.version") return "1.0";
+		if (k == "microedition.media.version") return "1.1";
+		if (k == "supports.mixing") return "true";
+		if (k == "supports.audio.capture") return "true";
+		if (k == "supports.video.capture") return "true";
+		if (k == "supports.recording") return "true";
+		if (k == "audio.encodings") return "encoding=audio/wav encoding=pcm";
+		if (k == "video.snapshot.encodings") return "encoding=jpeg encoding=png";
+		if (k == "video.encodings") return "encoding=rgb565";
+		if (k == "wireless.messaging.version") return "1.1";
+		if (k == "wireless.messaging.sms.smsc") return "+0000000000";
+		if (k == "bluetooth.api.version") return "1.1";
+		if (k == "bluetooth.l2cap.receiveMTU.max") return "672";
+		if (k == "bluetooth.connected.devices.max") return "7";
+		if (k == "bluetooth.connected.inquiry") return "true";
+		if (k == "bluetooth.connected.inquiry.scan") return "true";
+		if (k == "bluetooth.connected.page") return "true";
+		if (k == "bluetooth.connected.page.scan") return "true";
+		if (k == "bluetooth.master.switch") return "false";
+		if (k == "bluetooth.sd.attr.retrievable.max") return "8";
+		if (k == "bluetooth.sd.trans.max") return "1";
+		if (k == "fileconn.dir.photos") return "file:///root1/Photos/";
+		if (k == "fileconn.dir.videos") return "file:///root1/Videos/";
+		if (k == "fileconn.dir.graphics") return "file:///root1/Graphics/";
+		if (k == "fileconn.dir.tones") return "file:///root1/Tones/";
+		if (k == "fileconn.dir.music") return "file:///root1/Music/";
+		if (k == "fileconn.dir.recordings") return "file:///root1/Recordings/";
+		if (k == "fileconn.dir.memorycard") return "file:///root1/";
+		if (k == "fileconn.dir.private") return "file:///root1/private/";
 		if (k == "microedition.platform") return "Nokia6233/05.10";
 		if (k == "microedition.encoding") return "UTF-8";
 		if (k == "microedition.locale") return "en-US";
@@ -298,6 +329,19 @@ FN(jlong, nCreate)(JNIEnv* env, jclass, jstring jlib, jstring japp, jstring jmid
 		jbyteArray b = en->NewByteArray((jsize)d.size()); en->SetByteArrayRegion(b, 0, (jsize)d.size(), (const jbyte*)d.data());
 		jstring js = en->NewStringUTF(t.c_str());
 		int r = en->CallIntMethod(e->host, e->mAOpen, b, js); en->DeleteLocalRef(b); en->DeleteLocalRef(js); return r;
+	};
+	vm.host.hostCall = [e](const std::string& op, const std::vector<u1>& in, std::vector<u1>& out) -> bool {
+		JNIEnv* en = e->env; if (!en || !e->mHostCall) return false;
+		jstring jo = en->NewStringUTF(op.c_str());
+		jbyteArray jb = en->NewByteArray((jsize)in.size());
+		if (!in.empty()) en->SetByteArrayRegion(jb, 0, (jsize)in.size(), (const jbyte*)in.data());
+		jbyteArray r = (jbyteArray)en->CallObjectMethod(e->host, e->mHostCall, jo, jb);
+		en->DeleteLocalRef(jo); en->DeleteLocalRef(jb);
+		if (en->ExceptionCheck()) { en->ExceptionClear(); return false; }
+		if (!r) return false;
+		jsize n = en->GetArrayLength(r); out.resize((size_t)n);
+		if (n) en->GetByteArrayRegion(r, 0, n, (jbyte*)out.data());
+		en->DeleteLocalRef(r); return true;
 	};
 	vm.host.audioPlay = [e](int h, int loops) { e->env->CallVoidMethod(e->host, e->mAPlay, h, loops); };
 	vm.host.audioStop = [e](int h) { e->env->CallVoidMethod(e->host, e->mAStop, h); };

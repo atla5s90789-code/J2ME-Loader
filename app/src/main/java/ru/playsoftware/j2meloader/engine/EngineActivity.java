@@ -871,6 +871,12 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 				.setNegativeButton("Batal", (d, w) -> paused = false).setOnCancelListener(d -> paused = false).show();
 	}
 
+	@Override
+	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+		super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+		PlatformServices.onPermResult(requestCode);
+	}
+
 	private void loadEnginePrefs() {
 		settings = new EngineSettings(this, appPath);
 		gameW = settings.w; gameH = settings.h;

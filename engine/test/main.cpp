@@ -70,6 +70,24 @@ int main(int argc, char** argv) {
 	vm->host.screenProp = [](int which) { if (which == 2) { const char* h = getenv("HD"); return h ? atoi(h) : 1; } return which == 0 ? 240 : 320; };
 	vm->host.pollEvent = [&](int* ev) { if (events.empty()) return false; for (int i = 0; i < 3; i++) ev[i] = events.front()[i]; events.pop_front(); return true; };
 	vm->host.rmsLoad = [&](const std::string& n, std::vector<u1>& o) { auto it = rms.find(n); if (it == rms.end()) return false; o = it->second; return true; };
+	// tiny fake of the Android platform bridge: in-memory files, enough to exercise the Java side of JSR-75
+	static std::map<std::string, std::vector<u1>> memfs;
+	vm->host.hostCall = [&](const std::string& op, const std::vector<u1>& in, std::vector<u1>& out) -> bool {
+		size_t p = 0;
+		auto rdU = [&]() { int n = (in[p] << 8) | in[p + 1]; p += 2; std::string r(in.begin() + p, in.begin() + p + n); p += n; return r; };
+		auto rdL = [&]() { long long v = 0; for (int i = 0; i < 8; i++) v = (v << 8) | in[p++]; return v; };
+		auto rdI = [&]() { int v = 0; for (int i = 0; i < 4; i++) v = (v << 8) | in[p++]; return v; };
+		out.clear(); out.push_back(0);
+		auto wI = [&](int v) { for (int i = 3; i >= 0; i--) out.push_back((v >> (8 * i)) & 255); };
+		auto wL = [&](long long v) { for (int i = 7; i >= 0; i--) out.push_back((v >> (8 * i)) & 255); };
+		if (op == "ping") return true;
+		if (op == "file.stat") { std::string f = rdU(); bool ex = memfs.count(f) || f.back() == '/'; out.push_back(ex); if (ex) { out.push_back(f.back() == '/'); wL(memfs.count(f) ? (long long)memfs[f].size() : 0); wL(0); } return true; }
+		if (op == "file.create") { std::string f = rdU(); memfs[f]; return true; }
+		if (op == "file.read") { std::string f = rdU(); long long off = rdL(); int len = rdI(); auto& d = memfs[f]; for (long long i = off; i < (long long)d.size() && i < off + len; i++) out.push_back(d[i]); return true; }
+		if (op == "file.write") { std::string f = rdU(); long long off = rdL(); int len = rdI(); auto& d = memfs[f]; if ((long long)d.size() < off + len) d.resize(off + len); for (int i = 0; i < len; i++) d[off + i] = in[p + i]; return true; }
+		if (op == "file.list") { rdU(); wI((int)memfs.size()); for (auto& k : memfs) { std::string n = k.first.substr(k.first.rfind('/') + 1); out.push_back(0); out.push_back((u1)n.size()); out.insert(out.end(), n.begin(), n.end()); } return true; }
+		out.assign(1, 1); out.push_back('x'); return true;
+	};
 	vm->host.rmsSave = [&](const std::string& n, const std::vector<u1>& d) { rms[n] = d; };
 	vm->host.rmsDelete = [&](const std::string& n) { rms.erase(n); };
 	vm->host.rmsList = [&]() { std::vector<std::string> l; for (auto& k : rms) l.push_back(k.first); return l; };

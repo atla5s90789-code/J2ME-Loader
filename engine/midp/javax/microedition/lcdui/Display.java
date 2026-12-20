@@ -56,10 +56,18 @@ public class Display implements Runnable {
 			paintPending = false;
 			sg.reset();
 			sg.drawImage(buf, 0, 0, Graphics.TOP | Graphics.LEFT);
+			drawOverlay();
 			flush0(screen.pix, W * Image.HD, H * Image.HD);
 		}
 		return true;
 	}
+	/** Platform overlay drawn over the game screen before each flush (camera preview). */
+	public interface Overlay { void draw(Graphics g); }
+	public static Overlay overlay;
+	public static int screenWidth() { return W; }
+	public static int screenHeight() { return H; }
+	public static void _requestPaint() { paintPending = true; }
+	private static void drawOverlay() { Overlay o = overlay; if (o != null) { try { o.draw(sg); } catch (Throwable t) {} } }
 	static void requestPaint() { paintPending = true; }
 	static void servicePaint() { if (paintPending) doPaint(); }
 	private static void doPaint() {
@@ -71,6 +79,7 @@ public class Display implements Runnable {
 				sg.reset();
 				((Canvas) cur).paint(sg);
 				Graphics._flush();
+				drawOverlay();
 				flush0(screen.pix, W * Image.HD, H * Image.HD);
 			} else if (cur instanceof Screen) {
 				sg.reset();

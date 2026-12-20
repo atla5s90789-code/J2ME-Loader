@@ -180,6 +180,7 @@ struct HostCallbacks {
 	std::function<std::string(const std::string& key, bool& found)> getProperty;
 	std::function<bool(const std::string& enc, const u1* d, int n, std::vector<u2>& out)> decode;
 	std::function<bool(const std::string& enc, const u2* c, int n, std::vector<u1>& out)> encode;
+	std::function<bool(const std::string& op, const std::vector<u1>& in, std::vector<u1>& out)> hostCall;   // generic platform services (files, camera, sms ...)
 	std::function<void(int code)> onExit;
 	std::function<bool(const std::string& title, const std::string& init, int max, int cons, std::string& out)> prompt;
 };

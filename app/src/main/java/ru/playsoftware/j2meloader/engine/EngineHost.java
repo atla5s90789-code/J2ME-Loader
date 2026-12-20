@@ -36,6 +36,41 @@ public final class EngineHost {
 	}
 
 	public volatile android.app.Activity activity;
+	private PlatformServices platform;
+
+	/** Generic bridge used by the engine's Java library (files, GPS, camera, SMS, Bluetooth ...). */
+	public synchronized byte[] hostCall(String op, byte[] in) {
+		if (platform == null) platform = new PlatformServices(this);
+		try {
+			return platform.call(op, in);
+		} catch (Throwable t) {
+			Log.w(TAG, "hostCall " + op, t);
+			return null;
+		}
+	}
+
+	public synchronized int audioDuration(int h) {
+		Player p = players.get(h);
+		if (p == null) return -1;
+		try {
+			int d = prepare(p).getDuration();
+			return d <= 0 ? -1 : d;
+		} catch (Throwable t) {
+			return -1;
+		}
+	}
+
+	public synchronized int audioPosition(int h) {
+		Player p = players.get(h);
+		if (p == null || p.mp == null) return 0;
+		try { return p.mp.getCurrentPosition(); } catch (Throwable t) { return 0; }
+	}
+
+	public synchronized void audioSeek(int h, int ms) {
+		Player p = players.get(h);
+		if (p == null) return;
+		try { prepare(p).seekTo(Math.max(0, ms)); } catch (Throwable ignored) { }
+	}
 
 	/** Decodes JPEG/GIF/BMP/WebP; returns {w, h, argb...} or null. */
 	public int[] decodeImage(byte[] data) {

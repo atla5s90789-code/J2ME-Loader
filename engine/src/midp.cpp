@@ -1,4 +1,5 @@
 // MIDP natives: software rasteriser, text, images, events, RMS persistence, audio hooks.
+#include <algorithm>
 #include "vm.h"
 #include <cmath>
 #include <map>
@@ -262,6 +263,24 @@ void registerMidpNatives(VM& vm) {
 		vm.pins.push_back(r);
 		for (size_t i = 0; i < l.size(); i++) { Ref s = vm.newString(l[i]); ((u4*)vm.arrData(r))[i] = s; }
 		vm.pins.pop_back(); a[0] = r; })
+	// ---- generic platform bridge: jvm/Host.host0(op, in) -> reply bytes (null = unsupported); host1 also copies the reply into an int[]
+	NAT("jvm/Host.host0(Ljava/lang/String;[B)[B", {
+		std::vector<u1> in, out;
+		if (a[1]) in.assign(vm.arrData(a[1]), vm.arrData(a[1]) + vm.arrLen(a[1]));
+		bool ok = vm.host.hostCall && vm.host.hostCall(vm.stringToUtf8(a[0]), in, out);
+		if (!ok) { a[0] = 0; return; }
+		Ref r = vm.allocArray(vm.arrayClassFor(nullptr, AT_BYTE), (i4)out.size());
+		if (!r) { vm.throwNew(t, "java/lang/OutOfMemoryError"); return; }
+		if (!out.empty()) memcpy(vm.arrData(r), out.data(), out.size());
+		a[0] = r; })
+	NAT("jvm/Host.host1(Ljava/lang/String;[B[I)I", {
+		std::vector<u1> in, out;
+		if (a[1]) in.assign(vm.arrData(a[1]), vm.arrData(a[1]) + vm.arrLen(a[1]));
+		bool ok = vm.host.hostCall && vm.host.hostCall(vm.stringToUtf8(a[0]), in, out);
+		if (!ok || !a[2]) { a[0] = (u4)-1; return; }
+		size_t n = std::min(out.size(), (size_t)vm.arrLen(a[2]) * 4);
+		if (n) memcpy(vm.arrData(a[2]), out.data(), n);
+		a[0] = (u4)(i4)n; })
 	// ---- audio (host side, not part of snapshots)
 	NAT("javax/microedition/media/Manager.open0([BLjava/lang/String;)I", {
 		std::vector<u1> d(vm.arrData(a[0]), vm.arrData(a[0]) + vm.arrLen(a[0]));

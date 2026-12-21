@@ -24,6 +24,7 @@ import android.view.WindowManager;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -87,6 +88,77 @@ public class SeLauncherActivity extends AppCompatActivity {
 			android.widget.Toast.makeText(this, "Gagal memasang wallpaper: " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
 		}
 	}
+
+	// ---- grid density and custom game icons ---------------------------------------------------
+	private AppItem iconTarget;
+	private final androidx.activity.result.ActivityResultLauncher<String> iconPicker = registerForActivityResult(
+			new androidx.activity.result.contract.ActivityResultContracts.GetContent(), this::onIconPicked);
+
+	private File customIcon(AppItem it) { return new File(getFilesDir(), "se_icon_" + Integer.toHexString(String.valueOf(it.getPathExt()).hashCode()) + ".png"); }
+
+	private void onIconPicked(android.net.Uri uri) {
+		final AppItem it = iconTarget;
+		if (uri == null || it == null) return;
+		try {
+			BitmapFactory.Options o = new BitmapFactory.Options();
+			o.inJustDecodeBounds = true;
+			try (java.io.InputStream in = getContentResolver().openInputStream(uri)) { BitmapFactory.decodeStream(in, null, o); }
+			int ss = 1;
+			while (o.outWidth / ss > 512 || o.outHeight / ss > 512) ss *= 2;
+			o.inJustDecodeBounds = false; o.inSampleSize = ss;
+			Bitmap b;
+			try (java.io.InputStream in = getContentResolver().openInputStream(uri)) { b = BitmapFactory.decodeStream(in, null, o); }
+			if (b == null) throw new java.io.IOException("gambar tidak terbaca");
+			float k = 128f / Math.max(b.getWidth(), b.getHeight());
+			if (k < 1f) b = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true);
+			try (java.io.FileOutputStream out = new java.io.FileOutputStream(customIcon(it))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
+			String gp = it.getImagePathExt();   // the normal list uses the game's own icon file, so it follows the change too
+			if (gp != null) {
+				File g = new File(gp), orig = new File(gp + ".orig");
+				if (g.exists() && !orig.exists()) copyFile(g, orig);
+				try (java.io.FileOutputStream out = new java.io.FileOutputStream(g)) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
+			}
+			view.dropIcon(it);
+			android.widget.Toast.makeText(this, "Ikon diganti", android.widget.Toast.LENGTH_SHORT).show();
+		} catch (Exception e) {
+			android.widget.Toast.makeText(this, "Gagal mengganti ikon: " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+		}
+	}
+
+	private void resetIcon(AppItem it) {
+		//noinspection ResultOfMethodCallIgnored
+		customIcon(it).delete();
+		String gp = it.getImagePathExt();
+		if (gp != null) {
+			File g = new File(gp), orig = new File(gp + ".orig");
+			if (orig.exists()) { try { copyFile(orig, g); } catch (java.io.IOException ignored) { } }
+		}
+		view.dropIcon(it);
+		android.widget.Toast.makeText(this, "Ikon asli dikembalikan", android.widget.Toast.LENGTH_SHORT).show();
+	}
+
+	private static void copyFile(File a, File b) throws java.io.IOException {
+		try (java.io.InputStream in = new java.io.FileInputStream(a); java.io.OutputStream out = new java.io.FileOutputStream(b)) {
+			byte[] buf = new byte[8192];
+			int n;
+			while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+		}
+	}
+
+	private void pickGrid() {
+		String[] names = {"Otomatis", "2 kolom (ikon besar)", "3 kolom", "4 kolom", "5 kolom", "6 kolom", "7 kolom", "8 kolom (banyak ikon)"};
+		new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_LIGHT).setTitle("Tampilan grid")
+				.setItems(names, (dd, which) -> setCols(which == 0 ? 0 : which + 1)).show();
+	}
+
+	void setCols(int c) {
+		getSharedPreferences("engine_ui", MODE_PRIVATE).edit().putInt("se_cols", c).apply();
+		view.clampSel();
+		view.reveal();
+		view.invalidate();
+	}
+
+	int cols() { return getSharedPreferences("engine_ui", MODE_PRIVATE).getInt("se_cols", 0); }
 
 	private void pickWall() {
 		String[] names = new String[WALL_NAMES.length + 1];
@@ -168,7 +240,7 @@ public class SeLauncherActivity extends AppCompatActivity {
 	private void options(final int i) {
 		final boolean has = i >= 0 && i < items.size();
 		final AppItem it = has ? items.get(i) : null;
-		String[] names = {"Mulai", "Ganti engine (baru / lama)", "Pengaturan engine baru", "Hapus game", "Daftar game engine lama", "Instal game (.jar / .jad)", "Ganti wallpaper"};
+		String[] names = {"Mulai", "Ganti engine (baru / lama)", "Pengaturan engine baru", "Hapus game", "Daftar game engine lama", "Instal game (.jar / .jad)", "Ganti wallpaper", "Tampilan grid (jumlah ikon)", "Ganti ikon game...", "Kembalikan ikon asli"};
 		new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_LIGHT).setTitle(has ? it.getTitle() : "Opsi")
 				.setItems(names, (d, which) -> {
 					switch (which) {
@@ -182,8 +254,21 @@ public class SeLauncherActivity extends AppCompatActivity {
 						case 3:
 							if (has) confirmDelete(it);
 							break;
+						case 4:
+							getSharedPreferences("engine_ui", MODE_PRIVATE).edit().putBoolean("se_default", false).apply();
+							finish();
+							break;
 						case 5:
 							installGame();
+							break;
+						case 7:
+							pickGrid();
+							break;
+						case 8:
+							if (has) { iconTarget = it; iconPicker.launch("image/*"); }
+							break;
+						case 9:
+							if (has) resetIcon(it);
 							break;
 						case 6:
 							pickWall();
@@ -248,7 +333,17 @@ public class SeLauncherActivity extends AppCompatActivity {
 		@Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); h.removeCallbacksAndMessages(null); }
 
 		boolean land() { return getWidth() > getHeight(); }
-		int cols() { return land() ? 4 : 3; }
+		int cols() { int c = SeLauncherActivity.this.cols(); return c >= 2 && c <= 8 ? c : (land() ? 4 : 3); }
+		final android.view.ScaleGestureDetector pinch = new android.view.ScaleGestureDetector(SeLauncherActivity.this, new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+			float f = 1f;
+			@Override public boolean onScaleBegin(android.view.ScaleGestureDetector d) { f = 1f; return true; }
+			@Override public boolean onScale(android.view.ScaleGestureDetector d) { f *= d.getScaleFactor(); return true; }
+			@Override public void onScaleEnd(android.view.ScaleGestureDetector d) {
+				int c = cols();
+				if (f > 1.2f && c > 2) setCols(c - 1); else if (f < 0.83f && c < 8) setCols(c + 1);
+			}
+		});
+		void dropIcon(AppItem it) { icons.remove(it.getPathExt()); invalidate(); }
 		float barTop() { return 40 * d; }
 		float barBot() { return 44 * d; }
 		float gridTop() { return screen.top + barTop(); }
@@ -314,7 +409,8 @@ public class SeLauncherActivity extends AppCompatActivity {
 		Bitmap icon(AppItem it) {
 			Bitmap b = icons.get(it.getPathExt());
 			if (b == null && !icons.containsKey(it.getPathExt())) {
-				b = BitmapFactory.decodeFile(it.getImagePathExt());
+				File ci = customIcon(it);
+				b = ci.exists() ? BitmapFactory.decodeFile(ci.getAbsolutePath()) : BitmapFactory.decodeFile(it.getImagePathExt());
 				icons.put(it.getPathExt(), b);
 			}
 			return b;
@@ -386,7 +482,7 @@ public class SeLauncherActivity extends AppCompatActivity {
 					tmp.set(r.left + 2 * d, r.top + 2 * d, r.right - 2 * d, r.top + r.height() * 0.42f);
 					c.drawRoundRect(tmp, 10 * d, 10 * d, p);
 				}
-				float isz = Math.min(cw * 0.5f, 60 * d);
+				float isz = Math.min(cw * 0.5f, 72 * d);
 				float ix = x + (cw - isz) / 2f, iy = y + ch * 0.12f;
 				r.set(ix, iy, ix + isz, iy + isz);
 				p.setColor(0x33000000);
@@ -412,7 +508,7 @@ public class SeLauncherActivity extends AppCompatActivity {
 				p.setColor(s ? 0xFFFFFFFF : (wallId == 4 ? 0xFFF1F2F4 : 0xFF33363B));
 				p.setTypeface(s ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
 				p.setTextAlign(Paint.Align.CENTER);
-				p.setTextSize(11.5f * d);
+				p.setTextSize(Math.min(11.5f * d, cw * 0.17f));
 				String full = it.getTitle() != null ? it.getTitle() : "", name = full;
 				float maxW = cw - 12 * d;
 				while (name.length() > 3 && p.measureText(name) > maxW) name = name.substring(0, name.length() - 2);
@@ -619,6 +715,8 @@ public class SeLauncherActivity extends AppCompatActivity {
 		}
 
 		@Override public boolean onTouchEvent(MotionEvent e) {
+			pinch.onTouchEvent(e);
+			if (pinch.isInProgress() || e.getPointerCount() > 1) { h.removeCallbacks(lp); moved = true; return true; }
 			float x = e.getX(), y = e.getY();
 			switch (e.getActionMasked()) {
 				case MotionEvent.ACTION_DOWN: {

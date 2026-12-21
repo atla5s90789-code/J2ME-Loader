@@ -35,6 +35,8 @@ public final class GlShaderRenderer implements GLSurfaceView.Renderer {
 		/** Latest game frame (read while holding frameLock). */
 		Bitmap frame();
 		RectF screenRect();
+		/** Visible part of the screen rect (smaller when the picture is cropped to fill the area). */
+		RectF clipRect();
 		/** Picture drawn behind the game screen, or null. */
 		Bitmap backdrop();
 		void onShaderError(String message);
@@ -622,6 +624,11 @@ public final class GlShaderRenderer implements GLSurfaceView.Renderer {
 						break;
 				}
 			}
+			if (i == last) {
+				RectF cr = host.clipRect();
+				GLES20.glEnable(GLES20.GL_SCISSOR_TEST);
+				GLES20.glScissor(Math.max(0, Math.round(cr.left)), Math.max(0, surfH - Math.round(cr.bottom)), Math.max(1, Math.round(cr.width())), Math.max(1, Math.round(cr.height())));
+			}
 			GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, i == last ? quadFlip : quadNormal);
 			for (int[] a : gp.attrs) {
 				if (a[1] == 2) { GLES20.glDisableVertexAttribArray(a[0]); GLES20.glVertexAttrib4f(a[0], 1f, 1f, 1f, 1f); continue; }
@@ -629,6 +636,7 @@ public final class GlShaderRenderer implements GLSurfaceView.Renderer {
 				GLES20.glVertexAttribPointer(a[0], 2, GLES20.GL_FLOAT, false, 16, a[1] == 0 ? 0 : 8);
 			}
 			GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+			if (i == last) GLES20.glDisable(GLES20.GL_SCISSOR_TEST);
 			for (int[] a : gp.attrs) if (a[1] != 2) GLES20.glDisableVertexAttribArray(a[0]);
 			if (i != last) src = gp.out[gp.cur];
 		}

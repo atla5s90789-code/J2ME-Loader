@@ -277,9 +277,9 @@ void registerMidpNatives(VM& vm) {
 		std::vector<u1> in, out;
 		if (a[1]) in.assign(vm.arrData(a[1]), vm.arrData(a[1]) + vm.arrLen(a[1]));
 		bool ok = vm.host.hostCall && vm.host.hostCall(vm.stringToUtf8(a[0]), in, out);
-		if (!ok || !a[2]) { a[0] = (u4)-1; return; }
-		size_t n = std::min(out.size(), (size_t)vm.arrLen(a[2]) * 4);
-		if (n) memcpy(vm.arrData(a[2]), out.data(), n);
+		if (!ok || !a[2] || out.empty() || out[0] != 0) { a[0] = (u4)-1; return; }   // out[0] is the status byte
+		size_t n = std::min(out.size() - 1, (size_t)vm.arrLen(a[2]) * 4);
+		if (n) memcpy(vm.arrData(a[2]), out.data() + 1, n);
 		a[0] = (u4)(i4)n; })
 	// ---- audio (host side, not part of snapshots)
 	NAT("javax/microedition/media/Manager.open0([BLjava/lang/String;)I", {

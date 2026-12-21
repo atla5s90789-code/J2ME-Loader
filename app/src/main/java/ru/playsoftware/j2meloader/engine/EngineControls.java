@@ -133,10 +133,13 @@ public class EngineControls extends View {
 		listener = l;
 	}
 
-	private int scaleMode = 0;
+	private int scaleP = 0, scaleL = 0;
+	private final RectF clipRect = new RectF();
 
-	public void setScaleMode(int m) {
-		scaleMode = m;
+	public void setScaleMode(int m) { setScaleModes(m, m); }
+
+	public void setScaleModes(int p, int l) {
+		scaleP = p; scaleL = l;
 		post(() -> layoutButtons(getWidth(), getHeight()));
 	}
 
@@ -145,6 +148,13 @@ public class EngineControls extends View {
 		gameH = h;
 		requestLayout();
 		layoutButtons(getWidth(), getHeight());
+	}
+
+	/** Visible part of the game screen: equals the screen rect, except for "fill without squashing" where the picture is cropped. */
+	public RectF getClipRect() {
+		synchronized (screenRect) {
+			return new RectF(clipRect);
+		}
 	}
 
 	public RectF getScreenRect() {
@@ -330,19 +340,32 @@ public class EngineControls extends View {
 			sx = (w - sw) / 2f;
 			sy = 0;
 		}
-		if (scaleMode == 1) {
-			if (land) { sw = w * 0.6f; sh = h; sx = (w - sw) / 2f; sy = 0; }
-			else { sw = w; sh = h * 0.62f; sx = 0; sy = 0; }
-		}
-		if (keypadHidden) {
-			if (scaleMode == 1) { sw = w; sh = h; }
-			else if (w / (float) h > aspect) { sh = h; sw = sh * aspect; }
-			else { sw = w; sh = sw / aspect; }
+		int sm = land ? scaleL : scaleP;
+		float ax, ay, aw, ah;   // area available for "fill" modes
+		if (keypadHidden) { ax = 0; ay = 0; aw = w; ah = h; }
+		else if (land) { aw = w * 0.6f; ah = h; ax = (w - aw) / 2f; ay = 0; }
+		else { aw = w; ah = h * 0.62f; ax = 0; ay = 0; }
+		float cl = sx, ct = sy, cr = sx + sw, cb = sy + sh;
+		if (keypadHidden && sm == 0) {
+			if (w / (float) h > aspect) { sh = h; sw = sh * aspect; } else { sw = w; sh = sw / aspect; }
 			sx = (w - sw) / 2f; sy = (h - sh) / 2f;
+			cl = sx; ct = sy; cr = sx + sw; cb = sy + sh;
+		} else if (sm == 1) {
+			sx = ax; sy = ay; sw = aw; sh = ah;
+			cl = sx; ct = sy; cr = sx + sw; cb = sy + sh;
+		} else if (sm == 2) {
+			float k = Math.max(aw / gameW, ah / gameH);
+			sw = gameW * k; sh = gameH * k;
+			sx = ax + (aw - sw) / 2f; sy = ay + (ah - sh) / 2f;
+			cl = ax; ct = ay; cr = ax + aw; cb = ay + ah;
+		} else {
+			cl = sx; ct = sy; cr = sx + sw; cb = sy + sh;
 		}
 		synchronized (screenRect) {
 			screenRect.set(sx, sy, sx + sw, sy + sh);
+			clipRect.set(cl, ct, cr, cb);
 		}
+		sx = cl; sy = ct; sw = cr - cl; sh = cb - ct;   // the buttons are laid out around what is visible
 		float u = Math.min(w, h);
 		// action row
 		float bh = u * 0.085f, bw = u * 0.2f;
@@ -528,7 +551,7 @@ public class EngineControls extends View {
 
 	private boolean inScreen(float x, float y) {
 		synchronized (screenRect) {
-			return screenRect.contains(x, y);
+			return clipRect.contains(x, y);
 		}
 	}
 

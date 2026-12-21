@@ -95,6 +95,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 			@Override public Object frameLock() { return frameLock; }
 			@Override public android.graphics.Bitmap frame() { return frameBmp; }
 			@Override public RectF screenRect() { return controls.getScreenRect(); }
+			@Override public RectF clipRect() { return controls.getClipRect(); }
 			@Override public android.graphics.Bitmap backdrop() { return backdropBmp(); }
 			@Override public void onShaderError(String m) { runOnUiThread(() -> shaderFailed(m)); }
 		});
@@ -448,7 +449,10 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 			synchronized (frameLock) {
 				if (frameBmp != null) {
 					RectF dst = controls.getScreenRect();
+					c.save();
+					c.clipRect(controls.getClipRect());
 					c.drawBitmap(frameBmp, null, dst, paint);
+					c.restore();
 				}
 			}
 		} catch (Throwable ignored) {
@@ -668,7 +672,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		NativeEngine.nSetRender3d(s.render3d);
 		NativeEngine.nSetTextFit(s.textFit);
 		NativeEngine.nSetHd(s.hd);
-		controls.setScaleMode(s.scale);
+		controls.setScaleModes(s.scale, s.scaleL);
+		setRequestedOrientation(s.orient == 1 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : s.orient == 2 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
 		controls.setKeypadHidden(s.keypad == 2 || (s.keypad == 0 && s.w >= 360 && s.h >= 640));
 		applyShader(s);
 		textReload = true;
@@ -722,7 +727,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		final int W = surface.getWidth(), H = surface.getHeight();
 		if (W <= 0 || H <= 0) return skinBmp;
 		// the picture belongs to the area outside the game screen (below it, or above when there is more room there)
-		android.graphics.RectF sr = controls.getScreenRect();
+		android.graphics.RectF sr = controls.getClipRect();
 		final android.graphics.Rect base = sr.height() <= 0 ? new android.graphics.Rect(0, 0, W, H)
 				: (H - sr.bottom >= sr.top ? new android.graphics.Rect(0, Math.min(H, Math.round(sr.bottom)), W, H) : new android.graphics.Rect(0, 0, W, Math.max(0, Math.round(sr.top))));
 		final String key = base.flattenToString() + "|" + st.skin + "|" + st.skinImg + "|" + st.skinBtn + "|" + java.util.Arrays.toString(st.skinP) + "|" + W + "x" + H;

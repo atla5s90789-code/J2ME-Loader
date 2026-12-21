@@ -9,6 +9,7 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.view.ViewGroup;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -18,7 +19,7 @@ public final class EngineSettings {
 			"320 x 240", "320 x 480", "360 x 640", "480 x 800"};
 	public static final int[][] SIZES = {{128, 128}, {128, 160}, {176, 208}, {176, 220}, {240, 320}, {240, 400},
 			{320, 240}, {320, 480}, {360, 640}, {480, 800}};
-	public static final String[] SCALE_NAMES = {"Jaga rasio (fit)", "Regangkan (stretch)"};
+	public static final String[] SCALE_NAMES = {"Jaga rasio (fit)", "Regangkan (isi layar)", "Isi layar tanpa gepeng (tepi dipotong)"};
 	public static final int[] BUDGETS = {8, 14, 20, 30, 45, 70};
 	public static final float[] SPEEDS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f};
 	public static final String[] REWIND_NAMES = {"Mati (lebih ringan)", "Aktif"};
@@ -26,10 +27,11 @@ public final class EngineSettings {
 	public static final String[] HD_NAMES = {"1x (asli)", "2x (HD)", "3x (HD, berat)"};
 	public static final String[] SKIN_NAMES = {"Mati (hitam polos)", "Gambar game, buram (otomatis)", "Gambar game, tajam (otomatis)"};
 	public static final String[] FIT_NAMES = {"Mati", "Otomatis (disarankan)", "Selalu rapatkan"};
+	public static final String[] ORIENT_NAMES = {"Otomatis (ikut sensor)", "Selalu potret", "Selalu landscape"};
 	public static final String[] KP_NAMES = {"Otomatis (sembunyi untuk game layar sentuh besar)", "Selalu tampil", "Selalu sembunyi (layar penuh)"};
 	public static final String[] R3D_NAMES = {"Otomatis (disarankan)", "100% (tajam)", "50% (ringan)", "33% (paling ringan)"};
 
-	public int w = 240, h = 320, scale = 0, budget = 0, render3d = 0, textFit = 1, skin = 1, skinBtn = 1, hd = 1, rewind = 1, cpu = 1, keypad = 0;   // budget 0 = automatic
+	public int w = 240, h = 320, scale = 0, budget = 0, render3d = 0, textFit = 1, skin = 1, skinBtn = 1, hd = 1, rewind = 1, cpu = 1, keypad = 0, scaleL = 0, orient = 0;   // budget 0 = automatic
 	public float speed = 1f;
 	public String layout = "", props = "", skinImg = "";
 	public int[] skinP = GameSkin.DEFAULTS.clone();   // x, y, zoom, opacity, blur, padding l/t/r/b
@@ -41,7 +43,7 @@ public final class EngineSettings {
 	public EngineSettings(Context c, String appPath) {
 		sp = c.getSharedPreferences("engine_" + Integer.toHexString(String.valueOf(appPath).hashCode()), Context.MODE_PRIVATE);
 		gp = c.getSharedPreferences("engine_global", Context.MODE_PRIVATE);
-		w = sp.getInt("w", 240); h = sp.getInt("h", 320); scale = sp.getInt("scale", 0);
+		w = sp.getInt("w", 240); h = sp.getInt("h", 320); scale = sp.getInt("scale", 0); scaleL = sp.getInt("scaleL", scale); orient = sp.getInt("orient", 0);
 		budget = sp.getInt("budget", 0); rewind = sp.getInt("rewind", 1); cpu = sp.getInt("cpu", 1); keypad = sp.getInt("kp", 0); render3d = sp.getInt("r3d", 0); textFit = sp.getInt("tfit", 1); skin = sp.getInt("skin", 1); skinBtn = sp.getInt("skinBtn", 1);
 		skinGlobal = gp.getBoolean("skinGlobal", true);
 		SharedPreferences sk = skinGlobal && gp.contains("skin") ? gp : sp;   // the first game to save in global mode defines the shared values
@@ -59,7 +61,7 @@ public final class EngineSettings {
 			for (int i = 0; i < skinP.length; i++) ge.putInt("skinP" + i, skinP[i]);
 		}
 		ge.apply();
-		sp.edit().putInt("w", w).putInt("h", h).putInt("scale", scale).putInt("budget", budget)
+		sp.edit().putInt("w", w).putInt("h", h).putInt("scale", scale).putInt("scaleL", scaleL).putInt("orient", orient).putInt("budget", budget)
 				.putInt("r3d", render3d).putInt("tfit", textFit).putInt("skin", skin).putInt("skinBtn", skinBtn).putInt("skinP0", skinP[0]).putInt("skinP1", skinP[1]).putInt("skinP2", skinP[2]).putInt("skinP3", skinP[3]).putInt("skinP4", skinP[4]).putInt("skinP5", skinP[5]).putInt("skinP6", skinP[6]).putInt("skinP7", skinP[7]).putInt("skinP8", skinP[8]).putInt("skinP9", skinP[9]).putInt("skinP10", skinP[10]).putInt("skinP11", skinP[11]).putInt("skinP12", skinP[12]).putString("skinImg", skinImg).putInt("hd", hd).putInt("rewind", rewind).putInt("cpu", cpu).putInt("kp", keypad).putFloat("speed", speed).putString("layout", layout).putString("props", props)
 				.putBoolean("txCap", textCapture).putBoolean("txApply", textApply).putBoolean("txAsk", textAsk).putBoolean("txKeep", textKeepSize).putBoolean("shOn", shaderOn).putString("shader", shader).putString("shParams", shaderParams).apply();
 	}
@@ -89,7 +91,34 @@ public final class EngineSettings {
 		int sizeIdx = 4;
 		for (int i = 0; i < SIZES.length; i++) if (SIZES[i][0] == s.w && SIZES[i][1] == s.h) sizeIdx = i;
 		Spinner size = row(c, root, beforeLaunch ? "Ukuran layar game" : "Ukuran layar game (game dimulai ulang bila diganti)", SIZE_NAMES, sizeIdx);
-		Spinner scale = row(c, root, "Skala layar", SCALE_NAMES, s.scale % 2);
+		// the size can also be typed: the fields follow the list, and a valid value typed here wins over the list
+		LinearLayout sizeRow = new LinearLayout(c);
+		sizeRow.setOrientation(LinearLayout.HORIZONTAL);
+		final EditText wEdit = new EditText(c), hEdit = new EditText(c);
+		wEdit.setInputType(InputType.TYPE_CLASS_NUMBER); hEdit.setInputType(InputType.TYPE_CLASS_NUMBER);
+		wEdit.setHint("lebar"); hEdit.setHint("tinggi");
+		wEdit.setText(String.valueOf(s.w)); hEdit.setText(String.valueOf(s.h));
+		TextView by = new TextView(c);
+		by.setText("  x  ");
+		sizeRow.addView(wEdit, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+		sizeRow.addView(by);
+		sizeRow.addView(hEdit, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+		TextView customLbl = new TextView(c);
+		customLbl.setText("Atau ketik ukuran sendiri (lebar x tinggi, 16 - 2048)");
+		customLbl.setPadding(0, 8, 0, 0);
+		root.addView(customLbl);
+		root.addView(sizeRow);
+		size.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+			@Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
+				if (SIZES[pos][0] != s.w || SIZES[pos][1] != s.h || !wEdit.getText().toString().equals(String.valueOf(SIZES[pos][0]))) {
+					wEdit.setText(String.valueOf(SIZES[pos][0])); hEdit.setText(String.valueOf(SIZES[pos][1]));
+				}
+			}
+			@Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
+		});
+		Spinner scale = row(c, root, "Skala layar - mode potret", SCALE_NAMES, Math.max(0, Math.min(2, s.scale)));
+		Spinner scaleL = row(c, root, "Skala layar - mode landscape", SCALE_NAMES, Math.max(0, Math.min(2, s.scaleL)));
+		Spinner orient = row(c, root, "Orientasi layar", ORIENT_NAMES, Math.max(0, Math.min(2, s.orient)));
 		String[] sp = new String[SPEEDS.length]; int spIdx = 2;
 		for (int i = 0; i < SPEEDS.length; i++) { sp[i] = SPEEDS[i] + "x"; if (SPEEDS[i] == s.speed) spIdx = i; }
 		Spinner speed = row(c, root, "Kecepatan game", sp, spIdx);
@@ -161,7 +190,13 @@ public final class EngineSettings {
 					int oldW = s.w, oldH = s.h;
 					int si = size.getSelectedItemPosition();
 					s.w = SIZES[si][0]; s.h = SIZES[si][1];
+					try {
+						int tw = Integer.parseInt(wEdit.getText().toString().trim()), th = Integer.parseInt(hEdit.getText().toString().trim());
+						if (tw >= 16 && tw <= 2048 && th >= 16 && th <= 2048) { s.w = tw; s.h = th; }
+					} catch (NumberFormatException ignored) { }
 					s.scale = scale.getSelectedItemPosition();
+					s.scaleL = scaleL.getSelectedItemPosition();
+					s.orient = orient.getSelectedItemPosition();
 					s.speed = SPEEDS[speed.getSelectedItemPosition()];
 					int bi = budget.getSelectedItemPosition();
 					s.budget = bi == 0 ? 0 : BUDGETS[bi - 1];

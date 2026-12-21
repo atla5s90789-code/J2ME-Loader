@@ -61,6 +61,8 @@ public class EngineControls extends View {
 
 	private boolean se, keypadHidden;
 
+	public boolean isKeypadHidden() { return keypadHidden; }
+
 	public void setKeypadHidden(boolean hidden) {
 		keypadHidden = hidden;
 		post(() -> { layoutButtons(getWidth(), getHeight()); invalidate(); });

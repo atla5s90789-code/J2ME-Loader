@@ -109,6 +109,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		loadEnginePrefs();
 		host = new EngineHost(getCacheDir());
 		host.activity = this;
+		host.onTouchGame = () -> runOnUiThread(() -> { if (settings != null && settings.keypad == 0 && controls != null) controls.setKeypadHidden(true); });
 
 		textStore = ru.playsoftware.j2meloader.engine.text.TextStore.get(this, appPath);
 		if (settings.textAsk && ru.playsoftware.j2meloader.engine.text.EngineJarMark.needsAsk(this, appPath, textStore)) askBuildJar();
@@ -961,11 +962,19 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 		toastUi("Mengetik kombinasi… (" + keys.length + " tombol). Kombinasi hanya bekerja di layar tempat game memintanya.");
 	}
 
+	private void toggleKeypad() {
+		boolean hide = !controls.isKeypadHidden();
+		settings.keypad = hide ? 2 : 1;
+		settings.save();
+		controls.setKeypadHidden(hide);
+		toastUi(hide ? "Tombol disembunyikan (tombol MENU kecil di pojok kiri atas)" : "Tombol ditampilkan");
+	}
+
 	private void showMenu() {
 		paused = true;
 		String[] items = {"Save state", "Load state", "Rewind 5 s", "Rewind 15 s",
 				"Speed: " + speed + "x (tap = next, 0.5x-4x)", "Pengaturan layar & interpreter", "Live log", "Edit tombol",
-				"Pencarian memori (cheat)", "Tema warna", "Editor teks (dump/terjemah)", "Cheat bawaan game", "Latar gambar game", "Exit"};
+				"Pencarian memori (cheat)", "Tema warna", "Editor teks (dump/terjemah)", "Cheat bawaan game", "Latar gambar game", controls.isKeypadHidden() ? "Tampilkan tombol (keypad)" : "Sembunyikan tombol (game layar sentuh)", "Exit"};
 		EngineTheme.builder(this)
 				.setTitle(title != null ? title : "J2ME engine")
 				.setItems(items, (d, which) -> {
@@ -983,7 +992,8 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 						case 10: harvestText(); ru.playsoftware.j2meloader.engine.text.TextEditorActivity.detectedCols = NativeEngine.nDetectedCols(handle); ru.playsoftware.j2meloader.engine.text.TextEditorActivity.start(this, appPath, title); return;
 						case 11: showBuiltinCheats(); return;
 						case 12: showSkinPicker(); return;
-						case 13: finish(); break;
+						case 13: toggleKeypad(); break;
+						case 14: finish(); break;
 						default: break;
 					}
 					paused = false;

@@ -37,6 +37,8 @@ public final class EngineHost {
 
 	public volatile android.app.Activity activity;
 	private PlatformServices platform;
+	/** Called when the game asks whether the screen is touch capable (Canvas.hasPointerEvents) - a hint that it is a touchscreen game. */
+	public volatile Runnable onTouchGame;
 
 	/** Generic bridge used by the engine's Java library (files, GPS, camera, SMS, Bluetooth ...). */
 	public synchronized byte[] hostCall(String op, byte[] in) {

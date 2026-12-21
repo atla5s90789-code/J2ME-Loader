@@ -134,6 +134,7 @@ final class PlatformServices {
 			DataInputStream d = in(data);
 			switch (op) {
 				case "ping": return ok();
+				case "touch.used": { Runnable r = host.onTouchGame; if (r != null) r.run(); return ok(); }
 				case "a.dur": { Out o = new Out(); o.o.writeInt(host.audioDuration(d.readInt())); return o.done(); }
 				case "a.pos": { Out o = new Out(); o.o.writeInt(host.audioPosition(d.readInt())); return o.done(); }
 				case "a.seek": { int h = d.readInt(), ms = d.readInt(); host.audioSeek(h, ms); return ok(); }

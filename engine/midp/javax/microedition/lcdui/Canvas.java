@@ -8,7 +8,11 @@ public abstract class Canvas extends Displayable {
 	protected abstract void paint(Graphics g);
 	public void setFullScreenMode(boolean f) { full = f; sizeChanged(getWidth(), getHeight()); }
 	public boolean isDoubleBuffered() { return true; }
-	public boolean hasPointerEvents() { return true; }
+	private static boolean touchHint;
+	public boolean hasPointerEvents() {
+		if (!touchHint) { touchHint = true; try { jvm.Host.host0("touch.used", null); } catch (Throwable t) { } }
+		return true;
+	}
 	public boolean hasPointerMotionEvents() { return true; }
 	public boolean hasRepeatEvents() { return false; }
 	public final void repaint() { Display.requestPaint(); }

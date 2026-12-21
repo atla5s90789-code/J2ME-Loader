@@ -28,7 +28,7 @@ public final class EngineSettings {
 	public static final String[] SKIN_NAMES = {"Mati (hitam polos)", "Gambar game, buram (otomatis)", "Gambar game, tajam (otomatis)"};
 	public static final String[] FIT_NAMES = {"Mati", "Otomatis (disarankan)", "Selalu rapatkan"};
 	public static final String[] ORIENT_NAMES = {"Otomatis (ikut sensor)", "Selalu potret", "Selalu landscape"};
-	public static final String[] KP_NAMES = {"Otomatis (sembunyi untuk game layar sentuh besar)", "Selalu tampil", "Selalu sembunyi (layar penuh)"};
+	public static final String[] KP_NAMES = {"Otomatis (sembunyi bila game layar sentuh / layar besar)", "Selalu tampil", "Selalu sembunyi (layar penuh)"};
 	public static final String[] R3D_NAMES = {"Otomatis (disarankan)", "100% (tajam)", "50% (ringan)", "33% (paling ringan)"};
 
 	public int w = 240, h = 320, scale = 0, budget = 0, render3d = 0, textFit = 1, skin = 1, skinBtn = 1, hd = 1, rewind = 1, cpu = 1, keypad = 0, scaleL = 0, orient = 0;   // budget 0 = automatic
@@ -38,13 +38,17 @@ public final class EngineSettings {
 	public boolean shaderOn = true, textCapture = true, textApply = true, textAsk = true, textKeepSize = false;
 	public String shader = ru.playsoftware.j2meloader.engine.gl.ShaderLibrary.DEFAULT, shaderParams = "";
 	private final SharedPreferences sp, gp;   // gp: preferences shared by all games
-	public boolean skinGlobal = true;
+	public boolean skinGlobal = true, screenGlobal = false;
 
 	public EngineSettings(Context c, String appPath) {
 		sp = c.getSharedPreferences("engine_" + Integer.toHexString(String.valueOf(appPath).hashCode()), Context.MODE_PRIVATE);
 		gp = c.getSharedPreferences("engine_global", Context.MODE_PRIVATE);
 		w = sp.getInt("w", 240); h = sp.getInt("h", 320); scale = sp.getInt("scale", 0); scaleL = sp.getInt("scaleL", scale); orient = sp.getInt("orient", 0);
 		budget = sp.getInt("budget", 0); rewind = sp.getInt("rewind", 1); cpu = sp.getInt("cpu", 1); keypad = sp.getInt("kp", 0); render3d = sp.getInt("r3d", 0); textFit = sp.getInt("tfit", 1); skin = sp.getInt("skin", 1); skinBtn = sp.getInt("skinBtn", 1);
+		screenGlobal = gp.getBoolean("screenGlobal", false);
+		if (screenGlobal && gp.contains("sc_scale")) {   // screen settings shared by all games (the size stays per game)
+			scale = gp.getInt("sc_scale", scale); scaleL = gp.getInt("sc_scaleL", scaleL); orient = gp.getInt("sc_orient", orient); keypad = gp.getInt("sc_kp", keypad);
+		}
 		skinGlobal = gp.getBoolean("skinGlobal", true);
 		SharedPreferences sk = skinGlobal && gp.contains("skin") ? gp : sp;   // the first game to save in global mode defines the shared values
 		skin = sk.getInt("skin", skin); skinBtn = sk.getInt("skinBtn", skinBtn);
@@ -55,7 +59,8 @@ public final class EngineSettings {
 	}
 
 	public void save() {
-		SharedPreferences.Editor ge = gp.edit().putBoolean("skinGlobal", skinGlobal);
+		SharedPreferences.Editor ge = gp.edit().putBoolean("skinGlobal", skinGlobal).putBoolean("screenGlobal", screenGlobal);
+		if (screenGlobal) ge.putInt("sc_scale", scale).putInt("sc_scaleL", scaleL).putInt("sc_orient", orient).putInt("sc_kp", keypad);
 		if (skinGlobal) {
 			ge.putInt("skin", skin).putInt("skinBtn", skinBtn);
 			for (int i = 0; i < skinP.length; i++) ge.putInt("skinP" + i, skinP[i]);
@@ -119,6 +124,7 @@ public final class EngineSettings {
 		Spinner scale = row(c, root, "Skala layar - mode potret", SCALE_NAMES, Math.max(0, Math.min(2, s.scale)));
 		Spinner scaleL = row(c, root, "Skala layar - mode landscape", SCALE_NAMES, Math.max(0, Math.min(2, s.scaleL)));
 		Spinner orient = row(c, root, "Orientasi layar", ORIENT_NAMES, Math.max(0, Math.min(2, s.orient)));
+		Spinner screenGl = row(c, root, "Skala, orientasi & tombol layar sentuh berlaku untuk", new String[]{"Game ini saja", "Semua game"}, s.screenGlobal ? 1 : 0);
 		String[] sp = new String[SPEEDS.length]; int spIdx = 2;
 		for (int i = 0; i < SPEEDS.length; i++) { sp[i] = SPEEDS[i] + "x"; if (SPEEDS[i] == s.speed) spIdx = i; }
 		Spinner speed = row(c, root, "Kecepatan game", sp, spIdx);
@@ -197,6 +203,7 @@ public final class EngineSettings {
 					s.scale = scale.getSelectedItemPosition();
 					s.scaleL = scaleL.getSelectedItemPosition();
 					s.orient = orient.getSelectedItemPosition();
+					s.screenGlobal = screenGl.getSelectedItemPosition() == 1;
 					s.speed = SPEEDS[speed.getSelectedItemPosition()];
 					int bi = budget.getSelectedItemPosition();
 					s.budget = bi == 0 ? 0 : BUDGETS[bi - 1];

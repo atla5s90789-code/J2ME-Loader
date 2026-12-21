@@ -482,6 +482,7 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	// ---- input -----------------------------------------------------------------------------
 	@Override
 	public void onKey(int type, int code) {
+		code = mapProfile(code);
 		// Games that poll key state once per tick miss taps shorter than a tick, so a key is held at least MIN_HOLD_MS.
 		// All events keep their original global order (a release must never be overtaken by a later press).
 		long now = System.nanoTime() / 1_000_000L;
@@ -545,8 +546,11 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 	}
 
 	private static final String[] KEY_NAMES = {"Atas", "Bawah", "Kiri", "Kanan", "Tengah / OK", "Soft kiri", "Soft kanan",
-			"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "#"};
-	private static final int[] KEY_CODES = {-1, -2, -3, -4, -5, -6, -7, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 42, 35};
+			"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "#",
+			"Hapus / Clear (-8)", "Panggil / Send (-10)", "Akhiri / End (-11)", "Motorola tengah (-20)", "Motorola soft kiri (-21)", "Motorola soft kanan (-22)",
+			"Siemens tengah (-26)", "Siemens atas (-59)", "Siemens bawah (-60)", "Siemens kiri (-61)", "Siemens kanan (-62)", "Soft tengah (-23)", "Kamera (-24)", "Volume + (-36)", "Volume - (-37)"};
+	private static final int[] KEY_CODES = {-1, -2, -3, -4, -5, -6, -7, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 42, 35,
+			-8, -10, -11, -20, -21, -22, -26, -59, -60, -61, -62, -23, -24, -36, -37};
 
 	private void pickKey(String id) {
 		EngineTheme.builder(this).setTitle("Fungsi tombol " + id)
@@ -960,6 +964,21 @@ public class EngineActivity extends Activity implements SurfaceHolder.Callback, 
 			h.postDelayed(() -> onKey(1, k), 600 + i * 350L + 150);
 		}
 		toastUi("Mengetik kombinasi… (" + keys.length + " tombol). Kombinasi hanya bekerja di layar tempat game memintanya.");
+	}
+
+	/** Translates the standard key codes into the codes of another phone brand (games check the codes of their own phone). */
+	private int mapProfile(int c) {
+		int m = settings == null ? 0 : settings.keyMode;
+		switch (m) {
+			case 1:   // Motorola
+				if (c == -5) return -20; if (c == -6) return -21; if (c == -7) return -22; return c;
+			case 2:   // Siemens
+				if (c == -1) return -59; if (c == -2) return -60; if (c == -3) return -61; if (c == -4) return -62;
+				if (c == -5) return -26; if (c == -6) return -1; if (c == -7) return -4; return c;
+			case 3:   // Sharp / old LG
+				if (c == -6) return -21; if (c == -7) return -22; return c;
+			default: return c;
+		}
 	}
 
 	private void toggleKeypad() {

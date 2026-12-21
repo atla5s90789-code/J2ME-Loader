@@ -193,6 +193,7 @@ public class EngineControls extends View {
 		switch (k) {
 			case -1: return "^"; case -2: return "v"; case -3: return "<"; case -4: return ">"; case -5: return "OK";
 			case -6: return "L"; case -7: return "R"; case 42: return "*"; case 35: return "#";
+			case -8: return "C"; case -10: return "Call"; case -11: return "End"; case -20: case -26: return "OK"; case -21: return "L"; case -22: return "R";
 			default: return k >= 48 && k <= 57 ? String.valueOf((char) k) : "?";
 		}
 	}

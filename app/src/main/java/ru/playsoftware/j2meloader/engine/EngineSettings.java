@@ -27,11 +27,12 @@ public final class EngineSettings {
 	public static final String[] HD_NAMES = {"1x (asli)", "2x (HD)", "3x (HD, berat)"};
 	public static final String[] SKIN_NAMES = {"Mati (hitam polos)", "Gambar game, buram (otomatis)", "Gambar game, tajam (otomatis)"};
 	public static final String[] FIT_NAMES = {"Mati", "Otomatis (disarankan)", "Selalu rapatkan"};
+	public static final String[] KEYMODE_NAMES = {"Standar (Nokia / Sony Ericsson / Samsung)", "Motorola (soft -21/-22, fire -20)", "Siemens (soft -1/-4, panah -59..-62)", "Sharp / LG lama (soft -21/-22, fire -5)", "WTK / emulator (soft -6/-7, clear -8)"};
 	public static final String[] ORIENT_NAMES = {"Otomatis (ikut sensor)", "Selalu potret", "Selalu landscape"};
 	public static final String[] KP_NAMES = {"Otomatis (sembunyi bila game layar sentuh / layar besar)", "Selalu tampil", "Selalu sembunyi (layar penuh)"};
 	public static final String[] R3D_NAMES = {"Otomatis (disarankan)", "100% (tajam)", "50% (ringan)", "33% (paling ringan)"};
 
-	public int w = 240, h = 320, scale = 0, budget = 0, render3d = 0, textFit = 1, skin = 1, skinBtn = 1, hd = 1, rewind = 1, cpu = 1, keypad = 0, scaleL = 0, orient = 0;   // budget 0 = automatic
+	public int w = 240, h = 320, scale = 0, budget = 0, render3d = 0, textFit = 1, skin = 1, skinBtn = 1, hd = 1, rewind = 1, cpu = 1, keypad = 0, scaleL = 0, orient = 0, keyMode = 0;   // budget 0 = automatic
 	public float speed = 1f;
 	public String layout = "", props = "", skinImg = "";
 	public int[] skinP = GameSkin.DEFAULTS.clone();   // x, y, zoom, opacity, blur, padding l/t/r/b
@@ -43,7 +44,7 @@ public final class EngineSettings {
 	public EngineSettings(Context c, String appPath) {
 		sp = c.getSharedPreferences("engine_" + Integer.toHexString(String.valueOf(appPath).hashCode()), Context.MODE_PRIVATE);
 		gp = c.getSharedPreferences("engine_global", Context.MODE_PRIVATE);
-		w = sp.getInt("w", 240); h = sp.getInt("h", 320); scale = sp.getInt("scale", 0); scaleL = sp.getInt("scaleL", scale); orient = sp.getInt("orient", 0);
+		w = sp.getInt("w", 240); h = sp.getInt("h", 320); scale = sp.getInt("scale", 0); scaleL = sp.getInt("scaleL", scale); orient = sp.getInt("orient", 0); keyMode = sp.getInt("kmode", 0);
 		budget = sp.getInt("budget", 0); rewind = sp.getInt("rewind", 1); cpu = sp.getInt("cpu", 1); keypad = sp.getInt("kp", 0); render3d = sp.getInt("r3d", 0); textFit = sp.getInt("tfit", 1); skin = sp.getInt("skin", 1); skinBtn = sp.getInt("skinBtn", 1);
 		screenGlobal = gp.getBoolean("screenGlobal", false);
 		if (screenGlobal && gp.contains("sc_scale")) {   // screen settings shared by all games (the size stays per game)
@@ -66,7 +67,7 @@ public final class EngineSettings {
 			for (int i = 0; i < skinP.length; i++) ge.putInt("skinP" + i, skinP[i]);
 		}
 		ge.apply();
-		sp.edit().putInt("w", w).putInt("h", h).putInt("scale", scale).putInt("scaleL", scaleL).putInt("orient", orient).putInt("budget", budget)
+		sp.edit().putInt("w", w).putInt("h", h).putInt("scale", scale).putInt("scaleL", scaleL).putInt("orient", orient).putInt("kmode", keyMode).putInt("budget", budget)
 				.putInt("r3d", render3d).putInt("tfit", textFit).putInt("skin", skin).putInt("skinBtn", skinBtn).putInt("skinP0", skinP[0]).putInt("skinP1", skinP[1]).putInt("skinP2", skinP[2]).putInt("skinP3", skinP[3]).putInt("skinP4", skinP[4]).putInt("skinP5", skinP[5]).putInt("skinP6", skinP[6]).putInt("skinP7", skinP[7]).putInt("skinP8", skinP[8]).putInt("skinP9", skinP[9]).putInt("skinP10", skinP[10]).putInt("skinP11", skinP[11]).putInt("skinP12", skinP[12]).putString("skinImg", skinImg).putInt("hd", hd).putInt("rewind", rewind).putInt("cpu", cpu).putInt("kp", keypad).putFloat("speed", speed).putString("layout", layout).putString("props", props)
 				.putBoolean("txCap", textCapture).putBoolean("txApply", textApply).putBoolean("txAsk", textAsk).putBoolean("txKeep", textKeepSize).putBoolean("shOn", shaderOn).putString("shader", shader).putString("shParams", shaderParams).apply();
 	}
@@ -124,6 +125,7 @@ public final class EngineSettings {
 		Spinner scale = row(c, root, "Skala layar - mode potret", SCALE_NAMES, Math.max(0, Math.min(2, s.scale)));
 		Spinner scaleL = row(c, root, "Skala layar - mode landscape", SCALE_NAMES, Math.max(0, Math.min(2, s.scaleL)));
 		Spinner orient = row(c, root, "Orientasi layar", ORIENT_NAMES, Math.max(0, Math.min(2, s.orient)));
+		Spinner keyModeSp = row(c, root, "Profil kode tombol (untuk game dari merek HP lain)", KEYMODE_NAMES, Math.max(0, Math.min(KEYMODE_NAMES.length - 1, s.keyMode)));
 		Spinner screenGl = row(c, root, "Skala, orientasi & tombol layar sentuh berlaku untuk", new String[]{"Game ini saja", "Semua game"}, s.screenGlobal ? 1 : 0);
 		String[] sp = new String[SPEEDS.length]; int spIdx = 2;
 		for (int i = 0; i < SPEEDS.length; i++) { sp[i] = SPEEDS[i] + "x"; if (SPEEDS[i] == s.speed) spIdx = i; }
@@ -203,6 +205,7 @@ public final class EngineSettings {
 					s.scale = scale.getSelectedItemPosition();
 					s.scaleL = scaleL.getSelectedItemPosition();
 					s.orient = orient.getSelectedItemPosition();
+					s.keyMode = keyModeSp.getSelectedItemPosition();
 					s.screenGlobal = screenGl.getSelectedItemPosition() == 1;
 					s.speed = SPEEDS[speed.getSelectedItemPosition()];
 					int bi = budget.getSelectedItemPosition();

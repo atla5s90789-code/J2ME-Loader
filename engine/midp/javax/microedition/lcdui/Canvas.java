@@ -29,11 +29,11 @@ public abstract class Canvas extends Displayable {
 	protected void pointerDragged(int x, int y) {}
 	public int getGameAction(int k) {
 		switch (k) {
-			case -1: case KEY_NUM2: return UP;
-			case -2: case KEY_NUM8: return DOWN;
-			case -3: case KEY_NUM4: return LEFT;
-			case -4: case KEY_NUM6: return RIGHT;
-			case -5: case KEY_NUM5: return FIRE;
+			case -1: case -59: case KEY_NUM2: return UP;
+			case -2: case -60: case KEY_NUM8: return DOWN;
+			case -3: case -61: case KEY_NUM4: return LEFT;
+			case -4: case -62: case KEY_NUM6: return RIGHT;
+			case -5: case -20: case -26: case KEY_NUM5: return FIRE;
 			case KEY_NUM1: return GAME_A; case KEY_NUM3: return GAME_B;
 			case KEY_NUM7: return GAME_C; case KEY_NUM9: return GAME_D;
 		}

@@ -76,6 +76,23 @@ public final class SaveStateDialog {
 					? "Slot " + i + "\n" + DateFormat.format("dd MMM yyyy HH:mm", new Date(s.time()))
 					: "Slot " + i + "\n(empty)");
 			card.addView(label);
+			if (s.exists()) {   // visible delete button (long-press still works too)
+				android.widget.Button del = new android.widget.Button(a);
+				del.setText("Hapus");
+				del.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+				del.setAllCaps(false);
+				del.setOnClickListener(v -> EngineTheme.builder(a)
+						.setMessage("Hapus save state di slot " + index + "?")
+						.setPositiveButton("Hapus", (d, w) -> {
+							SaveStateManager.delete(appPath, index);
+							reshow[0] = true;
+							holder[0].dismiss();
+							show(a, appPath, saveMode, cb, onDismiss);
+						})
+						.setNegativeButton("Batal", null)
+						.show());
+				card.addView(del, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+			}
 
 			GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
 			lp.width = cell;
@@ -114,6 +131,15 @@ public final class SaveStateDialog {
 				.setTitle(saveMode ? "Save state" : "Load state")
 				.setView(sv)
 				.setNegativeButton(android.R.string.cancel, null)
+				.setNeutralButton("Hapus semua", (d, w) -> { reshow[0] = true; EngineTheme.builder(a)
+						.setMessage("Hapus SEMUA save state game ini?")
+						.setPositiveButton("Hapus semua", (d2, w2) -> {
+							for (int k = 1; k <= SaveStateManager.SLOTS; k++) SaveStateManager.delete(appPath, k);
+							show(a, appPath, saveMode, cb, onDismiss);
+						})
+						.setNegativeButton("Batal", (d2, w2) -> { show(a, appPath, saveMode, cb, onDismiss); })
+						.setOnCancelListener(d2 -> show(a, appPath, saveMode, cb, onDismiss))
+						.show(); })
 				.setOnDismissListener(d -> { if (!reshow[0] && onDismiss != null) onDismiss.run(); })
 				.create();
 		holder[0].show();
